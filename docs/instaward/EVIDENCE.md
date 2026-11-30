@@ -670,6 +670,23 @@ still 1, the first reading already sets the key; the second repeats it.
 
 ## Shared: tests, rehearsals, documentation, archive
 
+### 4.9 Git tags and demo video (shared) — 30 Nov
+- Git tags `instaward-d1`, `instaward-d2` and `instaward-d3`, annotated, all
+  on commit `8718eef` on `main`. Its code is the code the test suites ran on
+  (4.8): `git diff --stat 8f44490..8718eef -- . ':!*.md' ':!*.png'` is empty.
+- Demo video (4:46, English narration):
+  https://drive.google.com/file/d/1661LN29KIPMAUor1-Sf8ZpADf635VmYW/view.
+  It walks through every evidence item of SOW section 6.1 on the live
+  dashboard, `/panel` and stellar.expert, in this order:
+  - D1: the quorum panel, a pending round, `set_quorum_config`, three
+    `quorum_reached` events, `reporter_outlier` with the disagreement flag,
+    a live `verify-score` run on two quorum cards, and stellar.toml.
+  - D2: the index migration and `anchor_count()`, the refused and then
+    successful `execute_upgrade`, the multisig admin, a deactivated anchor,
+    and the tests and runbook.
+  - D3: the attestations and the claim, then the upheld and the rejected
+    disputes.
+
 ### 4.7 Documentation (shared) — 24 Nov
 Commit `8322a68`, all on `main`:
 - [`README.md`](../../README.md): a "Trust model" section (two reporter
