@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Geist_Mono, Space_Grotesk } from 'next/font/google';
+import { Analytics } from '@vercel/analytics/next';
 import { ThemeProvider } from '@/components/ThemeProvider';
 import './globals.css';
 
@@ -37,6 +38,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="bg-field" aria-hidden="true" />
           {children}
         </ThemeProvider>
+        {/* Cookie-free page-view counts (Vercel Web Analytics), for the
+            Customer Development Plan's traffic report. */}
+        <Analytics />
       </body>
     </html>
   );
