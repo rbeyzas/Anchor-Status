@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { config, scoreCardsStatePath } from '../config.js';
 import { publishScoreCard, readQuorumConfig, ScoreCardsUnsupported, type QuorumSettings } from '../contract.js';
+import { MAX_CARDS_PER_RUN } from './constants.js';
 import { computeCard, flagNames } from './engine.js';
 import { buildInputs } from './inputs.js';
 import {
@@ -71,15 +72,19 @@ export async function runScoring({
 
   const statePath = scoreCardsStatePath();
   const state = loadPublished(statePath);
-  const due = selectToPublish(cards, state, now, everyRound);
+  // Uncapped here: a closed or unregistered anchor is never recorded, so it
+  // stays first in line every run and must not use up the run's cap.
+  const due = selectToPublish(cards, state, now, everyRound, Infinity);
   console.log(
-    `[aggregator] score cards: ${cards.length} computed, ${due.length} due for publishing` +
+    `[aggregator] score cards: ${cards.length} computed, ${due.length} due for publishing, up to ${MAX_CARDS_PER_RUN} sent` +
       (q ? ` (quorum ${q.threshold}, ${q.round_seconds ? `${q.round_seconds / 3600} h rounds` : 'no rounds'})` : ''),
   );
 
   let published = 0;
   let failed = 0;
+  let sent = 0;
   for (const { anchorId, card } of due) {
+    if (sent >= MAX_CARDS_PER_RUN) break;
     const inputs = cards.find((c) => c.anchorId === anchorId)!.inputs;
     const inputsHash = writeInputsBundle(config.evidenceDir, inputs);
     const record = () => {
@@ -99,6 +104,7 @@ export async function runScoring({
     };
     try {
       await publishScoreCard(anchorId, card, inputsHash, testnetIds.has(anchorId) ? 'RealTestnet' : 'RealMainnet');
+      sent++;
       record();
       published++;
       const flags = flagNames(card.flags);
@@ -112,6 +118,7 @@ export async function runScoring({
         break;
       }
       const benign = benignCardError((err as Error).message);
+      if (benign === 'round already final' || benign === 'already submitted') sent++;
       if (benign) {
         // Not a failure. A round others already finished, or one already
         // sent, is done for this reporter too; an anchor off the registry
@@ -121,6 +128,7 @@ export async function runScoring({
         continue;
       }
       failed++;
+      sent++;
       console.error(`[aggregator] failed to publish the card for ${anchorId}: ${(err as Error).message.split('\n')[0]}`);
     }
   }

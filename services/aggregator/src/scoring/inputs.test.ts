@@ -263,6 +263,8 @@ describe('selectToPublish', () => {
   it('caps the number of cards per run', () => {
     const many = Array.from({ length: 60 }, (_, k) => ({ anchorId: `a${String(k).padStart(2, '0')}`, card: card(80, 200) }));
     expect(selectToPublish(many, {}, now)).toHaveLength(40);
+    // The run caps what it sends instead, so closed anchors skipped first do not use the cap.
+    expect(selectToPublish(many, {}, now, false, Infinity)).toHaveLength(60);
   });
 });
 

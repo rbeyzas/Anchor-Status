@@ -86,6 +86,7 @@ export function selectToPublish(
   published: PublishedCards,
   now: number,
   everyRound = false,
+  limit = MAX_CARDS_PER_RUN,
 ): Candidate[] {
   const due = candidates.filter(({ anchorId, card }) => {
     const last = published[anchorId];
@@ -95,7 +96,7 @@ export function selectToPublish(
     return !sameCard(card, last.card) || now - Date.parse(last.published_at) >= REPUBLISH_AFTER_MS;
   });
   const lastAt = (id: string) => (published[id] ? Date.parse(published[id].published_at) : 0);
-  return due.sort((a, b) => lastAt(a.anchorId) - lastAt(b.anchorId) || a.anchorId.localeCompare(b.anchorId)).slice(0, MAX_CARDS_PER_RUN);
+  return due.sort((a, b) => lastAt(a.anchorId) - lastAt(b.anchorId) || a.anchorId.localeCompare(b.anchorId)).slice(0, limit);
 }
 
 /**
