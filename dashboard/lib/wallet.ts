@@ -1,6 +1,6 @@
 'use client';
 
-import { contract } from '@stellar/stellar-sdk';
+import { contract, type Transaction, TransactionBuilder, xdr } from '@stellar/stellar-sdk';
 
 // The wallet side of /panel: Stellar Wallets Kit picks the wallet and signs;
 // the SDK's contract client builds and simulates the call and sends it.
@@ -100,13 +100,28 @@ const QUEUE_VALID_SECONDS = 7 * 24 * 3600;
 
 /** The unsigned, simulated transaction for `method` on `contractId`, from
  * `source` (the contract's admin): what a multisig's signers sign in turn. */
-export async function buildAdminCall(source: string, contractId: string, method: string, args: Record<string, unknown>): Promise<string> {
+export async function buildAdminCall(source: string, contractId: string, method: string, args: Record<string, unknown>, sequence?: string): Promise<string> {
   const client = await contract.Client.from({ contractId, networkPassphrase: NETWORK_PASSPHRASE, rpcUrl: RPC_URL, publicKey: source });
   const fn = (client as unknown as Record<string, (a: Record<string, unknown>, o: { timeoutInSeconds: number }) => Promise<contract.AssembledTransaction<unknown>>>)[method];
   if (typeof fn !== 'function') throw new Error(`${method} is not a function of ${contractId}`);
   const tx = await fn(args, { timeoutInSeconds: QUEUE_VALID_SECONDS });
-  return tx.toXDR();
+  return sequence ? withSequence(tx.toXDR(), sequence) : tx.toXDR();
 }
+
+/** The same unsigned transaction on another sequence number: queued after
+ * the open ones, so they can all be signed now and sent in order. The
+ * simulation does not depend on it (the admin authorizes as the source). */
+export function withSequence(envelope: string, sequence: string): string {
+  const env = xdr.TransactionEnvelope.fromXDR(envelope, 'base64');
+  // A contract call from a G… account is always a v1 envelope.
+  if (!('v1' in env)) throw new Error('expected a v1 transaction envelope');
+  // Typed read-only, but the generated XDR classes keep it settable.
+  (env.v1.tx as { seqNum: bigint }).seqNum = BigInt(sequence);
+  return env.toXDR('base64');
+}
+
+/** The sequence number an envelope uses. */
+export const sequenceOf = (envelope: string): string => (TransactionBuilder.fromXDR(envelope, NETWORK_PASSPHRASE) as Transaction).sequence;
 
 /** Adds the connected wallet's signature to an envelope. */
 export async function signEnvelope(envelope: string, address: string): Promise<string> {

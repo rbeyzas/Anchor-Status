@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { Account, Keypair, Operation, TransactionBuilder, nativeToScVal, Networks } from '@stellar/stellar-sdk';
-import { inspect, mergeSignatures, rejectMessage, validSigners, verifyMessage, viewOf, weightOf, type QueueItem } from './admin-queue';
+import { chainQueue, inspect, mergeSignatures, rejectMessage, validSigners, verifyMessage, viewOf, weightOf, type QueueItem } from './admin-queue';
+import { sequenceOf, withSequence } from './wallet';
 
 const REGISTRY = 'CBQGNUIX5ZDQOE6VBDHTF3SSWSCNMYK37ES5CBYUTQAED7NLZOFEE4AB';
 const multisig = Keypair.random();
@@ -76,5 +77,22 @@ describe('admin queue checks', () => {
     expect(verifyMessage(k3.publicKey(), message, sig)).toBe(true);
     expect(verifyMessage(k2.publicKey(), message, sig)).toBe(false);
     expect(verifyMessage(k3.publicKey(), rejectMessage('other'), sig)).toBe(false);
+  });
+
+  it('chains open proposals on consecutive sequence numbers and blocks the ones after a gap', () => {
+    const at = (id: string, seq: string, status: QueueItem['status'] = 'open'): QueueItem => ({
+      id, label: '', contract: REGISTRY, method: 'set_upgrade_delay', source: multisig.publicKey(),
+      xdr: withSequence(call().toXDR(), seq), signers: [], status, createdAt: '', updatedAt: '',
+    });
+    expect(sequenceOf(at('x', '105').xdr)).toBe('105');
+    const accounts = new Map([[multisig.publicKey(), account]]);
+    const items = [at('old', '100'), at('a', '101'), at('b', '102'), at('gone', '103', 'rejected'), at('c', '104')];
+    const { views, nextSequence } = chainQueue(items.map((i) => viewOf(i, account)), accounts);
+    const by = Object.fromEntries(views.map((v) => [v.id, v]));
+    expect(by.old.stale).toBe(true);
+    expect([by.a.next, by.a.blocked, by.b.next, by.b.blocked]).toEqual([true, false, false, false]);
+    expect(by.c.blocked).toBe(true);
+    // After every open one, the blocked one included: a gap is never refilled.
+    expect(nextSequence[multisig.publicKey()]).toBe('105');
   });
 });

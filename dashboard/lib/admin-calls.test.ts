@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildArgs, convert, METHODS } from './admin-calls';
+import { buildArgs, convert, expandValues, METHODS } from './admin-calls';
 
 const spec = (target: 'registry' | 'oracle', method: string) => METHODS[target].find((m) => m.method === method)!;
 
@@ -27,5 +27,15 @@ describe('admin call arguments', () => {
     expect(() => convert('bytes32', 'xyz')).toThrow();
     expect(() => convert('sourceType', 'Mainnet')).toThrow();
     expect(() => convert('xlm', '0')).toThrow();
+  });
+
+  it('splits a one-per-line field into one proposal each, the rest shared', () => {
+    const deactivate = spec('registry', 'deactivate_anchor');
+    expect(expandValues(deactivate, { anchor_id: ' vnx_io\n\nfchain_io\r\nvnx_io ', reason: 'closed' })).toEqual([
+      { anchor_id: 'vnx_io', reason: 'closed' },
+      { anchor_id: 'fchain_io', reason: 'closed' },
+    ]);
+    const quorum = spec('oracle', 'set_quorum_config');
+    expect(expandValues(quorum, { 'config.threshold': '2' })).toEqual([{ 'config.threshold': '2' }]);
   });
 });

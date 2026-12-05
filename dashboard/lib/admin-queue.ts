@@ -48,6 +48,13 @@ export interface QueueView extends QueueItem {
   /** Its sequence number was used by another transaction, or its time ran
    * out: it can never be sent and has to be proposed again. */
   stale: boolean;
+  /** The source account's sequence number this transaction uses. */
+  sequence: string;
+  /** Open and not stale, but an earlier sequence number in its chain will
+   * never be used (rejected, refused or missing): it can never be sent. */
+  blocked: boolean;
+  /** The one that may be sent now: the account's next sequence number. */
+  next: boolean;
 }
 
 export interface Account {
@@ -141,13 +148,38 @@ export function viewOf(item: QueueItem, account: Account | undefined, now = Date
     info = inspect(item.xdr);
   } catch {
     // An envelope that does not parse can never be sent.
-    return { ...item, args: '(unreadable transaction)', weight: 0, threshold: account?.threshold ?? 0, stale: item.status === 'open' };
+    return { ...item, args: '(unreadable transaction)', weight: 0, threshold: account?.threshold ?? 0, stale: item.status === 'open', sequence: '0', blocked: false, next: false };
   }
-  const fromEnvelope = { contract: info.contract, method: info.method, source: info.source, args: info.args };
-  if (!account) return { ...item, ...fromEnvelope, weight: 0, threshold: 0, stale: false };
+  const fromEnvelope = { contract: info.contract, method: info.method, source: info.source, args: info.args, sequence: info.sequence.toString(), blocked: false };
+  if (!account) return { ...item, ...fromEnvelope, weight: 0, threshold: 0, stale: false, next: false };
   const signed = validSigners(info.tx, account.signers.map((s) => s.key));
   const stale = item.status === 'open' && (account.sequence >= info.sequence || (info.maxTime > 0 && info.maxTime * 1000 < now));
-  return { ...item, ...fromEnvelope, signers: signed, weight: weightOf(signed, account), threshold: account.threshold, stale };
+  const next = item.status === 'open' && !stale && info.sequence === account.sequence + 1n;
+  return { ...item, ...fromEnvelope, signers: signed, weight: weightOf(signed, account), threshold: account.threshold, stale, next };
+}
+
+/** Open proposals from one account use its sequence numbers one after
+ * another, so several can be signed at once and sent in order. Marks every
+ * one after a gap as blocked, and returns, per source, the sequence number a
+ * new proposal takes: after every open one, blocked included, so a blocked
+ * chain is never revived by an unrelated proposal. */
+export function chainQueue(views: QueueView[], accounts: Map<string, Account | undefined>): { views: QueueView[]; nextSequence: Record<string, string> } {
+  const nextSequence: Record<string, string> = {};
+  const blocked = new Set<string>();
+  for (const [source, account] of accounts) {
+    if (!account) continue;
+    const open = views.filter((v) => v.source === source && v.status === 'open' && !v.stale).sort((a, b) => (BigInt(a.sequence) < BigInt(b.sequence) ? -1 : 1));
+    let expected = account.sequence + 1n;
+    let last = account.sequence;
+    for (const v of open) {
+      const seq = BigInt(v.sequence);
+      if (seq === expected) expected++;
+      else blocked.add(v.id);
+      if (seq > last) last = seq;
+    }
+    nextSequence[source] = (last + 1n).toString();
+  }
+  return { views: views.map((v) => (blocked.has(v.id) ? { ...v, blocked: true, next: false } : v)), nextSequence };
 }
 
 export async function loadAccount(address: string): Promise<Account> {
@@ -226,7 +258,8 @@ export async function listQueue(opts: QueueOptions): Promise<Response> {
   for (const source of new Set(items.filter((i) => i.status === 'open').map((i) => i.source))) {
     accounts.set(source, await loadAccount(source).catch(() => undefined));
   }
-  return json(200, { items: items.map((i) => viewOf(i, accounts.get(i.source))).reverse() });
+  const { views, nextSequence } = chainQueue(items.map((i) => viewOf(i, accounts.get(i.source))), accounts);
+  return json(200, { items: views.reverse(), nextSequence });
 }
 
 type Action =
@@ -285,6 +318,7 @@ export async function handleQueueAction(request: Request, opts: QueueOptions): P
     if (body.action === 'submit') {
       const view = viewOf(item, account);
       if (view.stale) return json(409, { error: 'This transaction can no longer be sent; propose it again.' });
+      if (!view.next) return json(409, { error: 'An earlier change uses the sequence number before this one: send that one first.' });
       if (view.weight < view.threshold) return json(409, { error: `Signatures worth ${view.weight} of the ${view.threshold} needed.` });
       const result = await submit(inspect(item.xdr).tx);
       const r = await intake(opts, `/${item.id}`, result.error ? result : { status: result.status, txHash: result.txHash });

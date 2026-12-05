@@ -8,6 +8,8 @@ interface Arg {
   name: string;
   label: string;
   kind: Kind;
+  /** One value per line: one proposal for each, the other values shared. */
+  many?: boolean;
 }
 export interface MethodSpec {
   method: string;
@@ -31,11 +33,11 @@ export const METHODS: Record<'registry' | 'oracle', MethodSpec[]> = {
       method: 'deactivate_anchor',
       label: 'Deactivate an anchor',
       args: [
-        { name: 'anchor_id', label: 'Anchor id', kind: 'symbol' },
+        { name: 'anchor_id', label: 'Anchor ids, one per line', kind: 'symbol', many: true },
         { name: 'reason', label: 'Reason, shown on the dashboard', kind: 'string' },
       ],
     },
-    { method: 'reactivate_anchor', label: 'Reactivate an anchor', args: [{ name: 'anchor_id', label: 'Anchor id', kind: 'symbol' }] },
+    { method: 'reactivate_anchor', label: 'Reactivate an anchor', args: [{ name: 'anchor_id', label: 'Anchor ids, one per line', kind: 'symbol', many: true }] },
   ],
   oracle: [
     ...GOVERNANCE,
@@ -52,11 +54,11 @@ export const METHODS: Record<'registry' | 'oracle', MethodSpec[]> = {
       method: 'authorize_reporter',
       label: 'Authorize a reporter',
       args: [
-        { name: 'reporter', label: 'Reporter (G…)', kind: 'address' },
+        { name: 'reporter', label: 'Reporters (G…), one per line', kind: 'address', many: true },
         { name: 'source_type', label: 'RealMainnet, RealTestnet or SimulatedMock', kind: 'sourceType' },
       ],
     },
-    { method: 'revoke_reporter', label: 'Revoke a reporter', args: [{ name: 'reporter', label: 'Reporter (G…)', kind: 'address' }] },
+    { method: 'revoke_reporter', label: 'Revoke a reporter', args: [{ name: 'reporter', label: 'Reporters (G…), one per line', kind: 'address', many: true }] },
     {
       method: 'set_dispute_config',
       label: 'Set the dispute rules',
@@ -105,3 +107,12 @@ export function buildArgs(spec: MethodSpec, values: Record<string, string>): Rec
   return out;
 }
 
+
+/** The form's values as one set per proposal: a `many` field split into its
+ * lines (blank and repeated lines dropped), the other fields shared. */
+export function expandValues(spec: MethodSpec, values: Record<string, string>): Record<string, string>[] {
+  const many = spec.args.find((a) => a.many);
+  if (!many) return [values];
+  const lines = [...new Set((values[many.name] ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean))];
+  return lines.length ? lines.map((l) => ({ ...values, [many.name]: l })) : [values];
+}
