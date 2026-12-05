@@ -19,10 +19,14 @@ export function operatorKey(transferServer: string | undefined, signingKey: stri
  * Sets `alias_of` on every anchor that shares its operator with another,
  * pointing at the canonical one, and clears it where the operator no longer
  * matches. An existing pairing is kept, so the canonical entry does not
- * flip back and forth; for a new group it is the one we measure every
- * round (not dormant), then the one found first, then the shortest domain.
+ * flip back and forth, unless its stellar.toml stopped answering while
+ * another member's still does. For a new group: one whose toml answers, then
+ * the shortest domain, then the id. Nothing here depends on this host's own
+ * history (when it first saw an anchor, which it probes rarely): every
+ * reporter must pick the same canonical id, or their cards never meet in
+ * the oracle's quorum.
  */
-export function assignAliases(status: StatusFile, anchors: MainnetAnchor[], isDormant: (a: MainnetAnchor) => boolean): void {
+export function assignAliases(status: StatusFile, anchors: MainnetAnchor[]): void {
   const byId = new Map(anchors.map((a) => [a.anchor_id, a]));
   const groups = new Map<string, string[]>();
   for (const [id, s] of Object.entries(status.anchors)) {
@@ -30,22 +34,24 @@ export function assignAliases(status: StatusFile, anchors: MainnetAnchor[], isDo
     groups.set(s.operator, [...(groups.get(s.operator) ?? []), id]);
   }
 
+  // Its toml could not be read on the last check (a conclusive one).
+  const silent = (id: string) => {
+    const p = status.anchors[id].last_probe;
+    return Boolean(p && !p.inconclusive && p.failed_stage === 'toml');
+  };
   const aliased = new Set<string>();
   for (const ids of groups.values()) {
     if (ids.length < 2) continue;
     const kept = ids.map((id) => status.anchors[id].alias_of).find((t) => t && ids.includes(t) && !status.anchors[t].alias_of);
+    const keep = kept && (!silent(kept) || ids.every(silent)) ? kept : undefined;
     const canonical =
-      kept ??
-      [...ids].sort((x, y) => {
-        const a = byId.get(x)!;
-        const b = byId.get(y)!;
-        return (
-          Number(isDormant(a)) - Number(isDormant(b)) ||
-          a.first_seen.localeCompare(b.first_seen) ||
-          a.domain.length - b.domain.length ||
-          x.localeCompare(y)
-        );
-      })[0];
+      keep ??
+      [...ids].sort(
+        (x, y) =>
+          Number(silent(x)) - Number(silent(y)) ||
+          byId.get(x)!.domain.length - byId.get(y)!.domain.length ||
+          x.localeCompare(y),
+      )[0];
     for (const id of ids) {
       if (id === canonical) continue;
       status.anchors[id].alias_of = canonical;

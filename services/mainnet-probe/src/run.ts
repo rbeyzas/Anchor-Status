@@ -157,7 +157,7 @@ async function main() {
 
   appendResults(config.resultsDir, results);
   const status = buildStatus(anchors, results, previousStatus, now, dormant, assets, operators);
-  assignAliases(status, anchors, dormant);
+  assignAliases(status, anchors);
   saveStatus(config.statusPath, status);
   for (const [id, s] of Object.entries(status.anchors)) {
     if (s.alias_of) console.log(`[mainnet-probe] ${id} is the same operator as ${s.alias_of}; measured under ${s.alias_of}`);
