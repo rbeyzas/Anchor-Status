@@ -5,6 +5,7 @@ import {
   Broadcast,
   ChartLineUp,
   Stamp,
+  Warning,
 } from '@phosphor-icons/react/dist/ssr';
 import { Logo } from '@/components/Logo';
 import { Radar } from '@/components/Radar';
@@ -164,6 +165,18 @@ export default async function LandingPage() {
         </div>
         <div className="relative mx-auto max-w-6xl px-5 sm:px-8">
           <SiteNav />
+
+          {/* Temporary outage notice: remove once server A is back. */}
+          <div
+            role="status"
+            className="mt-6 flex items-start gap-3 rounded-as-md border border-as-amber/40 bg-as-amber-soft px-4 py-3 text-sm text-as-ink"
+          >
+            <Warning size={18} weight="fill" className="mt-0.5 shrink-0 text-as-amber" aria-hidden />
+            <p>
+              One of our servers is offline due to a technical issue. Our team is working to restore
+              it, and scoring will resume as soon as possible.
+            </p>
+          </div>
 
           <header className="grid grid-cols-1 gap-12 pb-20 pt-12 md:grid-cols-[1.25fr_1fr] md:items-center md:pb-28 md:pt-16">
             <div className="min-w-0">
