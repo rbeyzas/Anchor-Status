@@ -63,9 +63,10 @@ export function AnchorCard({
 
       {/* Top-right, mirroring the risk badge on the left: a card can carry
           both, and neither should push the other out of view. */}
-      {anchor.imported && (
-        <span className="as-card__tag">
-          <StatusChip tone="pulse">Imported</StatusChip>
+      {(anchor.imported || retired) && (
+        <span className="as-card__tag flex gap-1.5">
+          {anchor.imported && <StatusChip tone="pulse">Imported</StatusChip>}
+          {retired && <StatusChip tone="neutral">Closed</StatusChip>}
         </span>
       )}
 
@@ -73,9 +74,7 @@ export function AnchorCard({
         <span className="as-card__name">{anchor.name}</span>
         <SourceBadge sourceType={anchor.sourceType} />
         {retired && (
-          <div className="flex flex-wrap gap-1.5">
-            <StatusChip tone="neutral">Deactivated {formatShortDate(retired.since)}</StatusChip>
-          </div>
+          <span className="text-xs text-as-ink-faint">Not measured since {formatShortDate(retired.since)}</span>
         )}
         {!retired && (dispute || (pending && pending.submitted < pending.threshold)) && (
           <div className="flex flex-wrap gap-1.5">
@@ -102,11 +101,11 @@ export function AnchorCard({
               </StatusChip>
             )}
             {status?.policyNote && <StatusChip tone="neutral">{status.policyNote}</StatusChip>}
-            {status?.dormant && !status?.aliasOf && <StatusChip tone="neutral">Checked every 6h</StatusChip>}
+            {status?.dormant && !status?.aliasOf && !retired && <StatusChip tone="neutral">Checked every 6h</StatusChip>}
           </div>
         )}
-        {card && <FlagChips flags={card.flags} limit={2} />}
-        {status?.problem && (
+        {card && !retired && <FlagChips flags={card.flags} limit={2} />}
+        {status?.problem && !retired && (
           <span className="flex items-center gap-1 text-xs font-medium text-as-danger">
             <WarningCircle size={13} weight="bold" aria-hidden="true" className="flex-shrink-0" />
             <span className="truncate">{status.problem}</span>
@@ -123,7 +122,9 @@ export function AnchorCard({
       </div>
 
       <div className="as-card__side">
-        {enoughData ? (
+        {retired ? (
+          <ScoreValue score={0} size={52} />
+        ) : enoughData ? (
           <>
             <ScoreValue score={score} size={52} />
             <Sparkline history={anchor.scoreHistory} currentScore={score} anchorId={anchor.anchorId} />

@@ -3,6 +3,7 @@ import { submitReport } from './contract.js';
 import { dedupKey } from './normalize.js';
 import { readMainnetProbeReports, readPassiveMonitorReports, readTestnetProbeReports } from './sources.js';
 import { readAliases } from './scoring/load.js';
+import { benignCardError } from './scoring/publisher.js';
 import { runScoring } from './scoring/run.js';
 import { loadState, saveState } from './state.js';
 import type { NormalizedReport } from './types.js';
@@ -28,7 +29,8 @@ async function main() {
   // A cards-only host (a secondary reporter) sends no single reports.
   const pending = config.cardsOnly ? [] : reports.filter((r) => !submitted.has(dedupKey(r)));
   if (config.cardsOnly) console.log('[aggregator] cards only: single reports are not sent from this host');
-  console.log(`[aggregator] ${pending.length} new report(s) to submit (${reports.length - pending.length} already submitted)`);
+  const skipReason = config.cardsOnly ? 'not sent from a cards-only host' : 'already sent';
+  console.log(`[aggregator] ${pending.length} new report(s) to submit (${reports.length - pending.length} ${skipReason})`);
 
   let succeeded = 0;
   let failed = 0;
@@ -41,12 +43,19 @@ async function main() {
       succeeded++;
       console.log(`[aggregator] submitted ${key} (success=${report.success}, ${report.settlement_seconds.toFixed(1)}s)`);
     } catch (err) {
+      // A closed (deactivated) anchor is no longer measured: done, not a failure.
+      if (benignCardError((err as Error).message) === 'deactivated') {
+        submitted.add(key);
+        saveState(config.statePath, submitted);
+        console.log(`[aggregator] ${key} not sent: anchor deactivated`);
+        continue;
+      }
       failed++;
       console.error(`[aggregator] failed to submit ${key}: ${(err as Error).message}`);
     }
   }
 
-  console.log(`[aggregator] done: ${succeeded} submitted, ${failed} failed, ${reports.length - pending.length} skipped (already sent)`);
+  console.log(`[aggregator] done: ${succeeded} submitted, ${failed} failed, ${reports.length - pending.length} skipped (${skipReason})`);
 
   // Score cards come after the reports, so a card never lands before the
   // report that its window already counts.

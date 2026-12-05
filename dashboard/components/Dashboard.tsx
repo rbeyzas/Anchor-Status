@@ -44,7 +44,9 @@ export function Dashboard({
   }, [anchors]);
 
   const filtered = useMemo(() => {
-    const scoped = anchors.filter((a) => (filter === 'all' || a.sourceType === filter) && matchesQuery(a, query));
+    const inFilter = (a: AnchorViewModel) =>
+      filter === 'all' || (filter === 'closed' ? !!a.deactivated : !a.deactivated && a.sourceType === filter);
+    const scoped = anchors.filter((a) => inFilter(a) && matchesQuery(a, query));
     return [...scoped].sort((a, b) => {
       const sourceDiff = SOURCE_ORDER[a.sourceType] - SOURCE_ORDER[b.sourceType];
       if (sourceDiff !== 0) return sourceDiff;

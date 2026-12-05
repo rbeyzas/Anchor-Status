@@ -65,7 +65,9 @@ export interface TickerItem {
   at: string;
 }
 
-const mainnet = (anchors: AnchorViewModel[]) => anchors.filter((a) => a.sourceType === 'RealMainnet' && !a.status?.aliasOf);
+// Closed (deactivated) anchors are no longer measured: kept out of the live showcases.
+const mainnet = (anchors: AnchorViewModel[]) =>
+  anchors.filter((a) => a.sourceType === 'RealMainnet' && !a.status?.aliasOf && !a.deactivated);
 
 export function counters(anchors: AnchorViewModel[]): Counters {
   const m = anchors.filter((a) => a.sourceType === 'RealMainnet');

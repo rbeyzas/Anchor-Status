@@ -1,14 +1,15 @@
 'use client';
 
-import { Broadcast, Globe, Rows } from '@phosphor-icons/react';
+import { Broadcast, Globe, Prohibit, Rows } from '@phosphor-icons/react';
 import type { SourceType } from '@/lib/types';
 
-export type FilterValue = 'all' | SourceType;
+export type FilterValue = 'all' | 'closed' | SourceType;
 
 const FILTERS: Array<{ value: FilterValue; label: string; icon: typeof Rows }> = [
   { value: 'all', label: 'All', icon: Rows },
   { value: 'RealMainnet', label: 'Live mainnet', icon: Globe },
   { value: 'RealTestnet', label: 'Live testnet', icon: Broadcast },
+  { value: 'closed', label: 'Closed', icon: Prohibit },
 ];
 
 export function FilterBar({

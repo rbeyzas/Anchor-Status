@@ -15,7 +15,8 @@ export function StatsBar({ anchors }: { anchors: AnchorViewModel[] }) {
   const avgScore = average(scored.map(headlineScore));
   // The oracle's risk verdict, or a gate on the score card.
   const atRisk = anchors.filter(
-    (a) => (a.health && a.health.riskReason !== 'None') || a.card?.flags.some((f) => GATE_FLAGS.has(f)),
+    (a) =>
+      !a.deactivated && ((a.health && a.health.riskReason !== 'None') || a.card?.flags.some((f) => GATE_FLAGS.has(f))),
   ).length;
 
   const stats = [

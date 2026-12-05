@@ -33,6 +33,8 @@ export const DISPUTE_COPY: Record<DisputeStatus, string> = {
 export function hasEnoughData(anchor: AnchorViewModel): boolean {
   // Measured, and shown, under the other domain of the same operator.
   if (anchor.status?.aliasOf) return false;
+  // Closed (deactivated in the registry): no longer measured, shown as 0.
+  if (anchor.deactivated) return false;
   return !!anchor.card && !isWithheld(anchor.card) && !isDisputeUpheld(anchor);
 }
 

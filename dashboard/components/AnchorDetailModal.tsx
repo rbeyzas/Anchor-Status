@@ -190,7 +190,7 @@ export function AnchorDetailModal({
 
         {anchor.deactivated && (
           <div className="mb-5 rounded-as-md border border-as-hairline bg-as-surface-2/50 px-4 py-3 text-sm text-as-ink-muted">
-            <span className="font-medium text-as-ink">Deactivated {formatShortDate(anchor.deactivated.since)}.</span> No
+            <span className="font-medium text-as-ink">Closed {formatShortDate(anchor.deactivated.since)}.</span> No
             longer measured or ranked; the score below is the last one published before that.
             {anchor.deactivated.reason && (
               <>
