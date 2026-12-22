@@ -21,6 +21,7 @@ import {
   signWalletEntry,
   walletAuthEntry,
 } from '../passkey.js';
+import { contractCodes } from '../wallet-client.js';
 import { softwarePasskey } from './authenticator.mjs';
 
 // The UMD bundle the page loads, run as the browser runs it: it keeps its
@@ -114,6 +115,28 @@ test('contract errors are explained', () => {
   assert.match(explainError('HostError: Error(Contract, #5)'), /GateFlag/);
   assert.match(explainError('Error(Contract, #3)\n...'), /Maintenance/);
   assert.equal(explainError('Error(Auth, InvalidAction)'), null);
+});
+
+test('a failed transaction\'s reason is read from its diagnostic events', () => {
+  for (const sdk of [esm, bundle]) {
+    const { xdr } = sdk;
+    const event = (error) =>
+      new xdr.DiagnosticEvent({
+        inSuccessfulContractCall: false,
+        event: new xdr.ContractEvent({
+          ext: xdr.ExtensionPoint.v0(),
+          contractId: null,
+          type: xdr.ContractEventType.diagnostic,
+          body: xdr.ContractEventBody.v0(
+            new xdr.ContractEventV0({ topics: [xdr.ScVal.scvSymbol('host_fn_failed'), xdr.ScVal.scvError(error)], data: xdr.ScVal.scvVoid() }),
+          ),
+        }),
+      });
+    assert.deepEqual(contractCodes({ diagnosticEventsXdr: [event(xdr.ScError.sceContract(7))] }), ['7']);
+  }
+  assert.deepEqual(contractCodes({ error: 'HostError: Error(Contract, #5)' }), ['5']);
+  assert.deepEqual(contractCodes({ status: 'SUCCESS', amount: 7n }), []);
+  assert.deepEqual(contractCodes(undefined), []);
 });
 
 for (const [name, sdk] of [

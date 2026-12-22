@@ -132,8 +132,7 @@ const desk2 = await balance(desk.publicKey());
 const sentLater = await c.send(later.prepared, payer);
 console.log(`  sent: ${sentLater.status} ${sentLater.hash}; contract codes found in the result: ${sentLater.codes.join(', ') || 'none'}`);
 console.log(`  result keys: ${Object.keys(sentLater.detail ?? {}).join(', ')}`);
-console.log(`  detail: ${safeJson(sentLater.detail).slice(0, 1500)}`);
-ok(sentLater.status !== 'SUCCESS', 'the refused payment did not succeed');
+ok(sentLater.status === 'FAILED' && sentLater.codes.join() === '7', 'the refused payment failed with #7 BelowScore');
 ok((await balance(desk.publicKey())) === desk2, 'the desk got nothing');
 
 console.log(`\nwallet ${wallet}\nrefused tx https://stellar.expert/explorer/testnet/tx/${sentLater.hash}`);

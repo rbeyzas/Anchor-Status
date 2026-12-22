@@ -4,11 +4,14 @@
 // software key.
 import { explainError, networkIdOf, signWalletEntry, walletAuthEntry, randomNonce } from './passkey.js';
 
-/** Contract error codes found anywhere in a failed result or its events. */
+/**
+ * The contract error codes in a transaction's diagnostic events, or in a
+ * host error's text. A failed transaction's result says only "trapped"; the
+ * reason is in the diagnostic events the RPC keeps with it.
+ */
 export function contractCodes(value) {
-  const text = safeJson(value);
   const codes = new Set();
-  for (const m of text.matchAll(/Error\(Contract, #(\d+)\)|"contract(?:_c|C)ode"\s*:\s*(\d+)/g)) codes.add(m[1] ?? m[2]);
+  for (const m of (safeJson(value) ?? '').matchAll(/Error\(Contract, #(\d+)\)|"error":\{"contract":(\d+)\}/g)) codes.add(m[1] ?? m[2]);
   return [...codes];
 }
 
