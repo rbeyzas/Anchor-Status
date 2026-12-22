@@ -121,7 +121,8 @@ stellar contract invoke --id <oracle> --network mainnet --send=no -- get_reporte
 ## 7. Upgrades and rollback
 
 - Every change: rehearse it first on fresh contracts
-  (`scripts/rehearse-upgrade.sh`, `scripts/rehearse-d3.sh`), then
+  (`scripts/rehearse-upgrade.sh`, `scripts/rehearse-d3.sh`,
+  `scripts/rehearse-december.sh`), then
   `propose_upgrade` with the new wasm hash, publish the hash, wait the delay
   (7 days), `execute_upgrade` (**multisig**).
 - There is no instant upgrade and no emergency bypass, by design. A bad
