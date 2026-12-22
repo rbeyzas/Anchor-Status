@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guarded wallet: passkey demo (testnet)</title>
+<style>
+  :root { --ink: #1b1f24; --muted: #5b6470; --line: #d9dee4; --bg: #f6f7f9; --ok: #1a7f37; --bad: #b42318; --accent: #2f5bea; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { padding: 20px 28px 12px; border-bottom: 1px solid var(--line); background: #fff; }
+  header h1 { margin: 0 0 4px; font-size: 20px; }
+  header p { margin: 0; color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; padding: 16px 28px 28px; }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+  section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  section h2 { margin: 0 0 10px; font-size: 15px; }
+  section h2 span { color: var(--muted); font-weight: normal; }
+  label { display: block; margin: 8px 0 2px; font-size: 13px; color: var(--muted); }
+  input { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; font: 13px ui-monospace, Menlo, monospace; }
+  .row { display: flex; gap: 8px; align-items: end; }
+  .row > div { flex: 1; }
+  button { margin-top: 10px; padding: 7px 12px; border: 1px solid var(--accent); border-radius: 5px; background: var(--accent); color: #fff; font: inherit; font-size: 14px; cursor: pointer; }
+  button.quiet { background: #fff; color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin-top: 8px; font-size: 13px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; font-family: ui-monospace, Menlo, monospace; word-break: break-all; }
+  .note { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+  pre { margin: 8px 0 0; padding: 8px; background: var(--bg); border-radius: 5px; font-size: 12px; white-space: pre-wrap; word-break: break-all; max-height: 240px; overflow: auto; }
+  .ok { color: var(--ok); }
+  .bad { color: var(--bad); }
+  #result-status { font-weight: 600; }
+  #log { max-height: 360px; }
+  .wide { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Guarded wallet: passkey demo</h1>
+  <p>Stellar testnet. The wallet pays an anchor only if AnchorGuard passes it; every wallet call is signed with this browser's passkey. Testnet tokens only.</p>
+</header>
+<main>
+  <section>
+    <h2>1. Passkey <span>(kept in this browser)</span></h2>
+    <dl class="kv" id="passkey-info"></dl>
+    <button id="create-passkey">Create passkey</button>
+    <button id="forget-passkey" class="quiet">Forget it on this page</button>
+    <button id="recover-passkey" class="quiet">Find it again from the wallet</button>
+    <p class="note">The wallet stores this public key at deployment. Keep the passkey in the same browser profile or password manager until the demo is over. If this page loses its record, enter the wallet in step 4 and press "Find it again".</p>
+  </section>
+
+  <section>
+    <h2>2. Fee payer <span>(throwaway, in memory)</span></h2>
+    <dl class="kv" id="payer-info"></dl>
+    <button id="new-payer">New fee payer from Friendbot</button>
+    <p class="note">A testnet account that pays the fees and sends the transactions. Its secret is never stored: a reload makes a new one. It signs nothing for the wallet.</p>
+  </section>
+
+  <section>
+    <h2>3. Deploy the wallet</h2>
+    <div class="row">
+      <div><label for="guard-id">AnchorGuard contract ID</label><input id="guard-id" placeholder="C…"></div>
+    </div>
+    <div class="row">
+      <div><label for="p-score">min_score</label><input id="p-score" value="60"></div>
+      <div><label for="p-conf">min_confidence</label><input id="p-conf" value="50"></div>
+      <div><label for="p-flags">blocked_flags</label><input id="p-flags" value="0"></div>
+      <div><label for="p-age">max_card_age (s)</label><input id="p-age" value="86400"></div>
+      <div><label for="p-margin">maintenance_margin (s)</label><input id="p-margin" value="0"></div>
+    </div>
+    <p class="note">Policy defaults are AnchorGuard's <code>default_policy(60, 50)</code>. Deploy from the repository root with the Stellar CLI:</p>
+    <pre id="deploy-cmd">Create a passkey and enter the guard's ID first.</pre>
+  </section>
+
+  <section>
+    <h2>4. Wallet</h2>
+    <label for="wallet-id">Wallet contract ID</label>
+    <input id="wallet-id" placeholder="C…">
+    <button id="load-wallet">Read the wallet</button>
+    <dl class="kv" id="wallet-info"></dl>
+    <div class="row">
+      <div><label for="fund-amount">XLM from the fee payer</label><input id="fund-amount" value=""></div>
+    </div>
+    <button id="fund" class="quiet">Send XLM to the wallet</button>
+  </section>
+
+  <section>
+    <h2>5. Signed with the passkey</h2>
+    <div class="row">
+      <div><label for="anchor-id">Anchor ID</label><input id="anchor-id" placeholder="e.g. the anchor's registry ID"></div>
+      <div><label for="desk">Its payment address</label><input id="desk" placeholder="G… or C…"></div>
+    </div>
+    <button id="set-dest" class="quiet">Map the address (set_destination)</button>
+    <button id="remove-dest" class="quiet">Unmap (remove_destination)</button>
+    <div class="row">
+      <div><label for="withdraw-amount">XLM to pay the anchor</label><input id="withdraw-amount" value=""></div>
+    </div>
+    <button id="withdraw">Pay the anchor (withdraw)</button>
+    <button id="set-policy" class="quiet">Set the policy from step 3 (set_policy)</button>
+    <div class="row">
+      <div><label for="valid-for">Signature valid for (ledgers, ~5 s each)</label><input id="valid-for" value="720"></div>
+    </div>
+    <label><input type="checkbox" id="margin" style="width:auto"> Add resource margin, to send later after the anchor's state changes</label>
+    <p class="note">Each button asks the passkey to sign the call, then simulates it with that signature. Nothing is sent until you press Send below.</p>
+  </section>
+
+  <section>
+    <h2>6. Prepared call</h2>
+    <dl class="kv" id="prepared-info"><dt>call</dt><dd>none</dd></dl>
+    <button id="send" disabled>Send</button>
+    <p class="note">A call the guard refuses fails its simulation, so there is nothing to send. To put a refusal on chain, prepare the call (with margin) while the anchor passes, change its state, then send.</p>
+  </section>
+
+  <section class="wide">
+    <h2>Last result</h2>
+    <div id="result-status">–</div>
+    <pre id="result-detail"></pre>
+  </section>
+
+  <section class="wide">
+    <h2>Log</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+<script src="/vendor/stellar-sdk.min.js"></script>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

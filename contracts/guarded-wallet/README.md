@@ -40,7 +40,8 @@ testnet tokens only and is not audited.
 
 ## The signature
 
-The page passes what `navigator.credentials.get` returns as a
+The page ([demo/passkey-wallet](../../demo/passkey-wallet)) passes what
+`navigator.credentials.get` returns as a
 `PasskeySignature`:
 
 | Field | Content |
@@ -82,3 +83,6 @@ cargo test
   2 guarded payments.
 - `src/real_guard_test.rs`: the demo's two withdrawals and two direct
   transfers with every contract as wasm, and the cost of a withdrawal.
+- `src/js_fixture_test.rs`: entries signed by the demo page's code
+  ([demo/passkey-wallet](../../demo/passkey-wallet)) pass `__check_auth`; a
+  tampered one and a replayed one do not.

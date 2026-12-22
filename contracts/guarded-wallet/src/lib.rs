@@ -34,6 +34,8 @@ pub mod guard {
 }
 
 #[cfg(test)]
+mod js_fixture_test;
+#[cfg(test)]
 mod real_guard_test;
 #[cfg(test)]
 mod test;

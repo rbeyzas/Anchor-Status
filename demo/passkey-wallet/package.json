@@ -1,0 +1,14 @@
+{
+  "name": "passkey-wallet-demo",
+  "private": true,
+  "type": "module",
+  "description": "Local page that signs guarded-wallet calls with a passkey (testnet demo)",
+  "scripts": {
+    "start": "node serve.mjs",
+    "test": "node --test test/*.test.mjs",
+    "fixture": "node test/make-fixture.mjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.4.0"
+  }
+}
