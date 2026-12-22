@@ -10,7 +10,7 @@ row names where the code handles the risk and what remains.
 
 The checklist below is the deployed code. The code in this repository adds
 maintenance windows, retirement, reporter applications, archive roots,
-late cards and a new contract, AnchorGuard; it reaches the testnet contracts with the next upgrade (same
+late cards and two new contracts, AnchorGuard and a guarded-wallet demo; it reaches the testnet contracts with the next upgrade (same
 time lock and multisig). Its risks are in
 [December 2026 code](#december-2026-code-in-this-repository-not-yet-deployed).
 
@@ -51,6 +51,7 @@ What the new functions add, and the rows above that change with them.
 | **Storage expiry (changes)** | As above | An archive root or a maintenance record is written once and lives 90 days; after that it goes to the ledger's archive, from which anyone can restore it for a fee. | Reading an old root may need a restore first. |
 | **Upgrade safety (changes)** | As above | `tests/upgrade_2026_12.rs` in each crate starts from the wasm the live contracts ran in December 2026 (`contracts/fixtures/`), builds up cards, quorum, a dispute, attestations, claims and health, upgrades the registry and then the oracle, checks that every stored value reads back the same, and then uses the new functions on the old data. `tests/importable.rs` checks that other contracts can import the built oracle (`contractimport!`). | As above. |
 | **AnchorGuard (new contract)** | A wallet is told an anchor is safe when it is not, or the guard is changed under it | No admin and no upgrade: the oracle and registry addresses are set once in the constructor. Every function only reads and needs no signature (`a_check_needs_no_signature`). It fails closed: an anchor the other contracts cannot answer for, without a quorum card, or with a card more than a day old is `Unknown`, never safe (`a_registry_that_cannot_tell_the_maintenance_window_fails_closed`, `an_anchor_without_a_quorum_card_is_unknown_whatever_its_score`, `a_card_older_than_the_policy_allows_is_unknown`). A caller's policy can only add to what `is_safe` requires: the gate flags always block and a card is never trusted after a day. A property test over 10,000 random cases and policies checks that `pick` never returns an anchor `is_safe` rejects (`pick_never_returns_an_unsafe_anchor_and_misses_no_safe_one`). `pick` takes at most 5 candidates: 26.9 MB of memory in the SDK test host, whose limit is 40 MiB (`pick_over_the_most_candidates_fits_a_transaction`); the network's figure comes from a testnet simulation. | The guard is as good as the oracle's verdict. A change to the guard means deploying a new one. Its instance is extended to the maximum at deployment and by nothing after; once that runs out, calls fail until someone extends or restores it. |
+| **Guarded wallet (new demo contract)** | A payment reaches an unsafe anchor, or someone else spends from the wallet | `__check_auth` verifies a passkey (P-256) assertion whose challenge is the authorization's signature payload, so an assertion serves one entry once (`an_assertion_of_another_challenge_does_not_count`, `a_signature_serves_once`, `another_key_cannot_sign`). A payment to an address the owner mapped to an anchor needs `AnchorGuard.check` to pass, through `withdraw` or as a directly signed `transfer`, muxed or not (`a_directly_signed_transfer_to_a_mapped_address_is_guarded_too`, `a_muxed_address_is_guarded_as_its_account`); the wallet never signs `approve` (`the_wallet_signs_no_allowance`). An address belongs to one anchor (`an_address_belongs_to_one_anchor`). Settings need the owner's passkey and emit events; the guard is fixed at deployment. | A testnet demo, not audited, holding testnet tokens only. It does not check the relying-party ID, the origin, the sign counter or user verification. Payments to addresses that are not mapped are not guarded, and the owner can unmap one. A directly signed transfer refused by the guard reaches the caller only as an auth failure; `withdraw` returns the reason. The instance is extended at deployment and by nothing after. |
 | **Transparency (changes)** | As above | New events: `maintenance_announced`, `maintenance_cancelled`, `anchor_retired`, `reporter_applied`, `archive_root_committed`. | None known. |
 
 ## Testing behind this assessment
@@ -59,7 +60,9 @@ What the new functions add, and the rows above that change with them.
   including its property test, plus two upgrade tests; oracle 109 including
   5 property tests, plus the December upgrade test and the import test;
   AnchorGuard 20 including a 10,000-case property test, plus 8 against the
-  real oracle and registry wasm and 2 on its own wasm.
+  real oracle and registry wasm and 2 on its own wasm; guarded wallet 20
+  under real passkey-signed authorizations, one of them with every
+  contract as wasm.
 - Property tests (proptest, `src/proptests.rs`): the quorum's median, flag
   majority, spread, outliers and order independence over 10,000 random
   rounds each; late cards against a full round over 256 random rounds,
@@ -69,7 +72,12 @@ What the new functions add, and the rows above that change with them.
   sequences of cards, reports and unauthorized attempts against a real
   registry/oracle pair, checked against a model after every step; one hour
   on 20 Oct 2026, 606,544 sequences, no failure
-  ([`docs/instaward/EVIDENCE.md`](instaward/EVIDENCE.md)).
+  ([`docs/instaward/EVIDENCE.md`](instaward/EVIDENCE.md)). Again on the
+  December code with late cards (commit `865bb94`), one hour on 22 Dec
+  2026: 429,046 sequences, no failure. Both runs without AddressSanitizer,
+  which does not link on macOS here; the target checks its invariants with
+  assertions. It covers cards, late cards, reports and unauthorized
+  attempts, not applications, archive roots or maintenance windows.
 - Testnet rehearsals of every upgrade on fresh contracts, and the live
   upgrades' before/after comparisons, in the same evidence log.
 
