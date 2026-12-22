@@ -48,6 +48,21 @@ const failed = (hoursBefore: number, stage = 'toml'): ProbeLine =>
 const empty: AnchorContext = { assets: [], marketSamples: [], supplySamples: [], flows: [] };
 
 describe('buildInputs', () => {
+  it('counts checks during an announced maintenance window toward uptime (SOW D1)', () => {
+    // Hourly checks for a week; the anchor is down for the 6 hours of a
+    // window its operator announced on-chain (announce_maintenance). The
+    // scorer has no maintenance input at all (ScoreInputs, AnchorContext):
+    // a window is shown on the card and returned by AnchorGuard, never
+    // used to excuse a failure, so announcing one cannot raise a score.
+    const windowHours = [30, 31, 32, 33, 34, 35];
+    const week = Array.from({ length: 24 * 7 }, (_, h) => (windowHours.includes(h + 1) ? failed(h + 1) : probe(h + 1)));
+    const during = buildInputs('a', week, END, empty)!;
+    expect(during.uptime.n7 - during.uptime.ok7).toBe(windowHours.length); // all six failures count
+    const flawless = buildInputs('a', Array.from({ length: 24 * 7 }, (_, h) => probe(h + 1)), END, empty)!;
+    expect(computeCard(during).availability).toBeLessThan(computeCard(flawless).availability);
+    expect(Object.keys(during).some((k) => /maint/i.test(k))).toBe(false);
+  });
+
   it('returns nothing for an anchor without a conclusive probe in 30 days', () => {
     expect(buildInputs('a', [probe(1, { inconclusive: true }), probe(24 * 31)], END, empty)).toBeNull();
     expect(buildInputs('b', [probe(1)], END, empty)).toBeNull();

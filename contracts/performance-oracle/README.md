@@ -72,7 +72,8 @@ measurement: it never slashes or moves anyone's stake.
   and the registry's score are worked out again over all its cards, and
   `quorum_reached` and `score_card_published` are published again. The round
   closes (`StaleScoreCard`) when a newer window gets its first card, when
-  the card is disputed, whatever comes of the dispute, or after two days.
+  the card is disputed, whatever comes of the dispute, or two days after
+  its last card.
 - When the reporters' scores are more than `max_spread` apart, the final
   card carries `FLAG_REPORTER_DISAGREEMENT` (bit 16) and a
   `reporter_outlier` event names each reporter further than that from the
@@ -176,7 +177,8 @@ The same rules as AnchorRegistry, with the same error codes (`#21` is
 `reporter_revoked`, `archive_root_committed`,
 `quorum_config_set`, `report_submitted`, `score_card_submitted` (a card
 joined a round), `quorum_reached` (reporters and spread),
-`reporter_outlier`, `score_card_published` (the final card),
+`reporter_outlier`, `score_card_published` (the final card, with its
+`window_end`; after a late card, the last one for a window stands),
 `risk_status_changed`, `signing_key_attestation`, `dispute_opened`,
 `dispute_voted`, `dispute_resolved`, `dispute_config_set`, and the
 governance events `admin_proposed`, `admin_changed`, `upgrade_delay_set`,
@@ -193,14 +195,21 @@ testnet RPC).
 no network access needed). `tests/upgrade_2026_12.rs` upgrades the code
 testnet ran on 21 December 2026 (`../fixtures`) to this code, registry
 first, and needs both wasm files built. It includes four property tests of the quorum
-arithmetic, 10,000 random rounds each (`src/proptests.rs`). The fuzz target
+arithmetic, 10,000 random rounds each, and one of late cards through the
+real contracts, 256 rounds (`src/proptests.rs`). The fuzz target
 in `fuzz/` runs random sequences of cards, reports and unauthorized
 attempts against a real registry and oracle pair and checks them against a
 model:
 
 ```bash
-cargo +nightly fuzz run publish_sequence -- -max_total_time=3600 -max_len=2048
+cargo +nightly fuzz run --sanitizer none publish_sequence -- -max_total_time=3600 -max_len=2048
 ```
+
+On macOS, prefix it with
+`RUSTFLAGS="-Clink-arg=-Wl,-undefined,dynamic_lookup"`: the registry's
+dylib does not link otherwise, and with AddressSanitizer it does not link
+at all. The target checks its invariants with assertions, so it does not
+need the sanitizer.
 
 ## Deploy and upgrade
 

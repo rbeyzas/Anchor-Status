@@ -1,0 +1,42 @@
+[package]
+name = "anchor-guard"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+# The oracle and the registry come in through contractimport! of their
+# built wasm (src/lib.rs), not as Rust crates: the guard sees exactly the
+# interface the contracts export, and none of their types end up in its own.
+soroban-sdk = "27.0.6"
+
+[dev-dependencies]
+soroban-sdk = { version = "27.0.6", features = ["testutils"] }
+# A real ed25519 signature for the claim in the maintenance test.
+ed25519-dalek = "2"
+# Property tests (cargo test); never part of the wasm.
+proptest = "1"
+
+# Tests run thousands of contract calls (src/proptests.rs); the Soroban host
+# is very slow unoptimized. Dependencies only, and only for tests: the wasm
+# is built with the release profile below.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true
+
+[profile.release-with-logs]
+inherits = "release"
+debug-assertions = true

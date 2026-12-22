@@ -163,6 +163,7 @@ export function groupByAnchor(events: rpc.Api.EventResponse[]): Map<string, Anch
         flags?: unknown;
         methodology_version?: unknown;
         inputs_hash?: Uint8Array | null;
+        window_end?: unknown;
       };
       // The hash is what makes a past card checkable; one without it is junk.
       if (!(data?.inputs_hash instanceof Uint8Array)) {
@@ -176,6 +177,7 @@ export function groupByAnchor(events: rpc.Api.EventResponse[]): Map<string, Anch
         flags: Number(data.flags),
         methodologyVersion: Number(data.methodology_version),
         inputsHash: Buffer.from(data.inputs_hash).toString('hex'),
+        ...(data.window_end !== undefined ? { windowEnd: Number(data.window_end) } : {}),
       });
     }
   }

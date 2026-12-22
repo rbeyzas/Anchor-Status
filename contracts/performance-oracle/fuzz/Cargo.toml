@@ -1,6 +1,7 @@
 # cargo-fuzz targets for PerformanceOracle (SOW deliverable 1). Run from
 # contracts/performance-oracle:
-#   cargo +nightly fuzz run publish_sequence -- -max_total_time=3600
+#   cargo +nightly fuzz run --sanitizer none publish_sequence -- -max_total_time=3600 -max_len=2048
+# On macOS add RUSTFLAGS="-Clink-arg=-Wl,-undefined,dynamic_lookup" (see README).
 [package]
 name = "performance-oracle-fuzz"
 version = "0.0.0"

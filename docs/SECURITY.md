@@ -8,6 +8,12 @@ planned before mainnet ([`MAINNET_RUNBOOK.md`](MAINNET_RUNBOOK.md)).
 Code: `contracts/anchor-registry`, `contracts/performance-oracle`. Each
 row names where the code handles the risk and what remains.
 
+The checklist below is the deployed code. The code in this repository adds
+maintenance windows, retirement, reporter applications, archive roots,
+late cards and a new contract, AnchorGuard; it reaches the testnet contracts with the next upgrade (same
+time lock and multisig). Its risks are in
+[December 2026 code](#december-2026-code-in-this-repository-not-yet-deployed).
+
 ## Checklist
 
 | Area | What could go wrong | How the contracts handle it | Residual risk |
@@ -28,14 +34,36 @@ row names where the code handles the risk and what remains.
 | **Transparency** | A change no one can see | Every state change emits an event; the registry has none it does not report. Score cards carry the SHA-256 of their inputs bundle, and `verify-score` rebuilds a card (and with `--quorum`, every reporter's part of it) from published evidence. | None known. |
 | **Disputes** | The party scored decides its own dispute | Disputes are opened only by the operator the anchor's own key named, at most one per card, with a minimum stake and a cooldown after a rejection; the reporters' quorum decides. | The reporters judge disputes about their own measurement (a conflict of interest); an independent panel is on the roadmap. |
 
+## December 2026 code (in this repository, not yet deployed)
+
+What the new functions add, and the rows above that change with them.
+
+| Area | What could go wrong | How the contracts handle it | Residual risk |
+| --- | --- | --- | --- |
+| **Authorization (new functions)** | The new functions let the wrong party act | Registry: `announce_maintenance`, `cancel_maintenance` and `retire_anchor` need the anchor's claimed operator (`require_claimed_operator`). Oracle: `apply_reporter` needs the applicant's own signature and grants nothing; only the admin authorizes (`authorize_reporter`, with or without an application); `commit_archive_root` needs an authorized reporter signing for itself. Tests: `only_the_claimed_operator_announces_or_cancels`, `only_the_claimed_operator_retires_an_anchor`, `only_the_applicant_applies_and_only_the_admin_approves`, `only_an_authorized_reporter_commits_its_own_root`. | None known. |
+| **Late cards** | A reporter changes a final card after the fact | After a round is final, another authorized reporter's card for the same window still joins it: the median, flags and outliers are worked out again over all its cards, and the registry's score follows. The round's rules hold (one card per reporter, one methodology). The round closes when a newer window gets its first card, when the card is disputed, whatever the outcome, or two days after its last card (`a_reporter_has_one_card_per_round_late_or_not`, `a_dispute_closes_the_round_to_late_cards_whatever_its_outcome`, `a_final_round_takes_late_cards_for_two_days`). The final card is always the lower median of the submitted cards, so with a threshold of 2 or more, one late card moves it only within the range of the cards already in the round. A property test checks that late cards end where a round with all of them would have (`late_cards_end_where_a_full_round_would`). `score_card_published` carries `window_end`, so a republished card is told apart from a new window's. | A late reporter sees the other cards before sending its own; the bound above still holds. A final score can change while late cards keep coming, each within two days of the one before; a round holds at most 7 cards. |
+| **Who becomes a reporter** | An outsider joins the quorum by asking | `apply_reporter` only records the request (`an_application_is_recorded_and_grants_nothing`); the 2-of-3 admin decides. At most 7 reporters per source type (`an_eighth_applicant_is_refused_until_a_place_is_free`). | None known. |
+| **Maintenance windows** | An operator hides outages behind an announced window | A window is a statement, never an exemption: no score reads it, and checks during it count toward uptime as usual (aggregator test `counts checks during an announced maintenance window toward uptime`). Only the claimed operator announces; at most 72 hours, starting neither in the past nor more than 60 days ahead; one window at a time; a cancelled window stays on record, marked cancelled; a deactivated anchor announces nothing (`a_window_must_be_ahead_and_at_most_72_hours`, `one_window_at_a_time_until_it_ends_or_is_cancelled`, `a_cancelled_window_stays_on_record`). The note is a SHA-256; its text is off-chain. | None known for the score. |
+| **Retirement** | An anchor is taken off the list by someone else, or slips back on | `retire_anchor` uses the deactivation status, so the oracle refuses new reports and cards (`an_anchor_its_operator_retired_gets_no_new_card`); the record, its history and its stake stay. The operator cannot undo it; only the admin can, with `reactivate_anchor` (`only_the_admin_brings_a_retired_anchor_back`). | Whoever holds the operator's key can retire the anchor; the admin can bring it back. |
+| **Evidence archive** | Evidence files are changed after a score is published | Each reporter commits a Merkle root over a finished UTC day's evidence documents (`commit_archive_root`): one root per reporter and day, never replaced, only for a day that has ended; `committed_at` shows when (`a_reporter_commits_one_archive_root_per_finished_day`). The day's manifest is published next to the evidence, and `verify-score --archive` rebuilds a document's proof from it and compares it with the root on chain. Roots stay readable after a reporter is revoked. | A root shows the files did not change after it was committed, not that the measurements were right. A day committed late was open to change until then; `committed_at` shows the delay. |
+| **Input validation (changes)** | As above | The card window rule becomes: newer than the stored card, or the same window for a late card to the round that made it. New limits: maintenance length and notice as above; an archive day must have ended. | None known. |
+| **Unbounded growth (changes)** | As above | Applications: at most 20; when full, the oldest is dropped. A final round (at most 7 cards) is kept in temporary storage until two days after its last card. One maintenance record per anchor. Archive roots: one entry per reporter and day, each in the reporter's own transaction. | Anyone can push a real application off the list with 20 new ones. It blocks nobody: the admin can authorize without an application, the applicant can apply again (`a_flood_of_applications_stays_bounded_and_blocks_nobody`), and the `reporter_applied` event stays. |
+| **Storage expiry (changes)** | As above | An archive root or a maintenance record is written once and lives 90 days; after that it goes to the ledger's archive, from which anyone can restore it for a fee. | Reading an old root may need a restore first. |
+| **Upgrade safety (changes)** | As above | `tests/upgrade_2026_12.rs` in each crate starts from the wasm the live contracts ran in December 2026 (`contracts/fixtures/`), builds up cards, quorum, a dispute, attestations, claims and health, upgrades the registry and then the oracle, checks that every stored value reads back the same, and then uses the new functions on the old data. `tests/importable.rs` checks that other contracts can import the built oracle (`contractimport!`). | As above. |
+| **AnchorGuard (new contract)** | A wallet is told an anchor is safe when it is not, or the guard is changed under it | No admin and no upgrade: the oracle and registry addresses are set once in the constructor. Every function only reads and needs no signature (`a_check_needs_no_signature`). It fails closed: an anchor the other contracts cannot answer for, without a quorum card, or with a card more than a day old is `Unknown`, never safe (`a_registry_that_cannot_tell_the_maintenance_window_fails_closed`, `an_anchor_without_a_quorum_card_is_unknown_whatever_its_score`, `a_card_older_than_the_policy_allows_is_unknown`). A caller's policy can only add to what `is_safe` requires: the gate flags always block and a card is never trusted after a day. A property test over 10,000 random cases and policies checks that `pick` never returns an anchor `is_safe` rejects (`pick_never_returns_an_unsafe_anchor_and_misses_no_safe_one`). `pick` takes at most 5 candidates: 26.9 MB of memory in the SDK test host, whose limit is 40 MiB (`pick_over_the_most_candidates_fits_a_transaction`); the network's figure comes from a testnet simulation. | The guard is as good as the oracle's verdict. A change to the guard means deploying a new one. Its instance is extended to the maximum at deployment and by nothing after; once that runs out, calls fail until someone extends or restores it. |
+| **Transparency (changes)** | As above | New events: `maintenance_announced`, `maintenance_cancelled`, `anchor_retired`, `reporter_applied`, `archive_root_committed`. | None known. |
+
 ## Testing behind this assessment
 
-- Tests: `cargo test` in both crates (registry 39 including its property
-  test, plus the upgrade test; oracle 91 including 4 property tests, at the
-  time of writing).
+- Tests: `cargo test` in each crate. On 22 December 2026: registry 50
+  including its property test, plus two upgrade tests; oracle 109 including
+  5 property tests, plus the December upgrade test and the import test;
+  AnchorGuard 20 including a 10,000-case property test, plus 8 against the
+  real oracle and registry wasm and 2 on its own wasm.
 - Property tests (proptest, `src/proptests.rs`): the quorum's median, flag
   majority, spread, outliers and order independence over 10,000 random
-  rounds each; the paged index over 1,000 random register/remove sequences,
+  rounds each; late cards against a full round over 256 random rounds,
+  through the real contracts; the paged index over 1,000 random register/remove sequences,
   checked after every step.
 - Fuzzing (cargo-fuzz, `contracts/performance-oracle/fuzz`): random
   sequences of cards, reports and unauthorized attempts against a real

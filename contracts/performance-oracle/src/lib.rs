@@ -840,6 +840,7 @@ impl PerformanceOracle {
             flags: stored.flags,
             methodology_version: stored.methodology_version,
             inputs_hash: stored.inputs_hash.clone(),
+            window_end: stored.window_end,
         }
         .publish(&env);
         Ok(stored.score)

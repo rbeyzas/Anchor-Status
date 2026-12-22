@@ -348,6 +348,10 @@ pub struct ScoreCardPublishedEvent {
     pub flags: u32,
     pub methodology_version: u32,
     pub inputs_hash: BytesN<32>,
+    /// The window the card covers. A late card republishes the same window
+    /// with the median of all its cards; the last event for a window is the
+    /// card that stands. (Not in events from before December 2026.)
+    pub window_end: u64,
 }
 
 /// One reporter's card for a round was accepted.

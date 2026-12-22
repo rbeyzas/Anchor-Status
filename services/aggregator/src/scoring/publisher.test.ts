@@ -166,6 +166,20 @@ describe('quorum verification', async () => {
     expect(checkQuorum(info, bundles, chain, 10)).toEqual([]);
     expect(checkQuorum(info, [c(74), c(80)], chain, 10)).toContain('reporter GB: submitted 95, its bundle gives 80');
     expect(checkQuorum(info, bundles, { ...chain, score: 95 }, 10).some((p) => p.startsWith('score:'))).toBe(true);
+    expect(checkQuorum({ ...info, outliers: [] }, bundles, chain, 10)).toContain('outliers: chain [], rebuilt [GB]');
+  });
+
+  it('rebuilds a round a late card settled: the median moves and the outliers clear', () => {
+    // A and B disagree (74, 95); C's late card lands between them.
+    const bundles = [c(74), c(95), c(86)];
+    const rebuilt = combineCards(bundles, 15);
+    expect(rebuilt.card.score).toBe(86);
+    expect(rebuilt.card.flags & FLAG_REPORTER_DISAGREEMENT).not.toBe(0); // 95 - 74 = 21 > 15
+    const info = { window_end: 7200, reporters: ['GA', 'GB', 'GC'], scores: [74, 95, 86], inputs_hashes: ['aa', 'bb', 'cc'], spread: 21, outliers: [] };
+    const chain = { ...rebuilt.card, inputs_hash: 'cc' };
+    expect(checkQuorum(info, bundles, chain, 15)).toEqual([]);
+    // The two-card record the late card replaced would no longer match the chain.
+    expect(checkQuorum({ ...info, reporters: ['GA', 'GB'], scores: [74, 95], inputs_hashes: ['aa', 'bb'], outliers: ['GB'] }, bundles.slice(0, 2), chain, 15).length).toBeGreaterThan(0);
   });
 
   it('maps every reporter key to its server\'s evidence URL', () => {

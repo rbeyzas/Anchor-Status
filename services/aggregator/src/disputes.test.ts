@@ -16,8 +16,10 @@ describe('recommend', () => {
     expect(r.reason).toMatch(/^A saw failures that B did not/);
   });
 
-  it('leaves a real outage both saw to the evidence (maintenance?)', () => {
-    expect(recommend({ host: 'A', score: 45, flags: OUTAGE }, { host: 'B', score: 47, flags: OUTAGE }).recommendation).toBe('unclear');
+  it('leaves a real outage both saw to the evidence, and maintenance is no excuse', () => {
+    const r = recommend({ host: 'A', score: 45, flags: OUTAGE }, { host: 'B', score: 47, flags: OUTAGE });
+    expect(r.recommendation).toBe('unclear');
+    expect(r.reason).toMatch(/maintenance window does not excuse it/);
   });
 
   it('rejects when both agree and neither saw an outage', () => {

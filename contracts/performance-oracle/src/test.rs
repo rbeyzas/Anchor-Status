@@ -556,6 +556,22 @@ fn at(env: &Env, timestamp: u64) {
     env.ledger().with_mut(|l| l.timestamp = timestamp);
 }
 
+/// The `window_end` of the score_card_published event in the last call.
+fn published_window(env: &Env) -> Option<u64> {
+    let wanted = xdr::ScVal::Symbol(xdr::ScSymbol("score_card_published".try_into().unwrap()));
+    env.events().all().events().iter().find_map(|event| {
+        let xdr::ContractEventBody::V0(body) = &event.body;
+        if body.topics.first() != Some(&wanted) {
+            return None;
+        }
+        let xdr::ScVal::Map(Some(map)) = &body.data else { return None };
+        map.iter().find_map(|entry| match (&entry.key, &entry.val) {
+            (xdr::ScVal::Symbol(k), xdr::ScVal::U64(v)) if k.to_utf8_string_lossy() == "window_end" => Some(*v),
+            _ => None,
+        })
+    })
+}
+
 fn events_named(env: &Env, name: &str) -> u32 {
     let wanted = xdr::ScVal::Symbol(xdr::ScSymbol(name.try_into().unwrap()));
     env.events()
@@ -1018,9 +1034,12 @@ fn a_late_card_joins_the_median_and_reaches_the_registry() {
     let (r, id) = quorum_setup(&h, 3, 2, 30);
     h.oracle.publish_score_card(&r[0], &id, &scored(&env, 90, 7_200, 1));
     h.oracle.publish_score_card(&r[1], &id, &scored(&env, 70, 7_200, 2));
+    assert_eq!(published_window(&env), Some(7_200));
     assert_eq!(h.registry.get_anchor_info(&id).score, 70, "final at the threshold, as before");
     at(&env, NOW + 60);
     assert_eq!(h.oracle.publish_score_card(&r[2], &id, &scored(&env, 80, 7_200, 3)), 80);
+    // Same window again: an archive tells the late card from a new window's.
+    assert_eq!(published_window(&env), Some(7_200));
     assert_eq!(
         event_topics(&env).iter().filter(|t| ["score_card_submitted", "quorum_reached", "score_card_published"].contains(&t.as_str())).count(),
         3

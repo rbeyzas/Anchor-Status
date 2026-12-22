@@ -85,7 +85,7 @@ export function recommend(a: HostCard, b: HostCard): Pick<Comparison, 'recommend
   if (troubled(a)) {
     return {
       recommendation: 'unclear',
-      reason: `Both reporters saw the outage (${scores}): the anchor really was unreachable. Whether it should count is for the evidence to show, for example maintenance announced in advance.`,
+      reason: `Both reporters saw the outage (${scores}): the anchor really was unreachable. An announced maintenance window does not excuse it: checks during a window count toward uptime. Decide on whether the evidence shows the probes were wrong.`,
     };
   }
   return {

@@ -32,6 +32,10 @@ export interface ScoreCardRecord {
   methodologyVersion: number;
   /** SHA-256 (hex) of the inputs bundle the card was computed from. */
   inputsHash: string;
+  /** Unix seconds: the window the card covers. Absent in events published
+   * before December 2026. A late card republishes the same window: the last
+   * record for a window is the card that stands. */
+  windowEnd?: number;
 }
 
 export interface AnchorArchive {

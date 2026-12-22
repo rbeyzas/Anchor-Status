@@ -2,7 +2,10 @@
 // (contracts/performance-oracle/src/quorum.rs): the field-wise lower median
 // of the reporters' cards, majority flags, the market pillar only when most
 // reporters measured it, and FLAG_REPORTER_DISAGREEMENT when their scores
-// are further apart than max_spread.
+// are further apart than max_spread. A card that came after the round was
+// final (a late card) is one more card of the same round: the contract
+// recombines every card, in the order they arrived, and rewrites the
+// QuorumInfo, so the same rebuild applies.
 import type { ScoreCard } from './types.js';
 
 /** Bit 16 of a card's flags: set by the contract, not by the scorer. */
@@ -82,6 +85,10 @@ export function checkQuorum(
     if (chain[f] !== card[f]) problems.push(`${f}: chain ${chain[f]}, rebuilt from the bundles ${card[f]}`);
   }
   if (spread !== info.spread) problems.push(`spread: chain ${info.spread}, rebuilt ${spread}`);
+  const outliers = info.reporters.filter((_, i) => Math.abs(recomputed[i].score - median) > maxSpread);
+  if (outliers.join() !== info.outliers.join()) {
+    problems.push(`outliers: chain [${info.outliers.join(', ')}], rebuilt [${outliers.join(', ')}]`);
+  }
   const fromMedian = info.inputs_hashes[recomputed.findIndex((c) => c.score === median)];
   if (chain.inputs_hash !== fromMedian) problems.push(`inputs_hash: chain ${chain.inputs_hash}, the median reporter's bundle ${fromMedian}`);
   return problems;
