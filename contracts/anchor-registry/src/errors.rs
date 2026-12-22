@@ -1,6 +1,10 @@
 use soroban_sdk::contracterror;
 
-#[contracterror]
+// Exported into the spec only when this crate is the contract. As a library
+// of PerformanceOracle (no "contract" feature) it would put a second `Error`
+// into the oracle's spec, which `contractimport!` then refuses.
+#[cfg_attr(feature = "contract", contracterror)]
+#[cfg_attr(not(feature = "contract"), contracterror(export = false))]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum Error {

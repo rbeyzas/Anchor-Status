@@ -6,7 +6,10 @@ not from a rebuild of the source.
 
 ## On-chain on 21 December 2026
 
-The "before" side of the next upgrade (`tests/upgrade_2026_12.rs`).
+The "before" side of the next upgrade (`tests/upgrade_2026_12.rs` in each
+crate; the oracle's test upgrades both contracts in the live order, registry
+first). The oracle's spec lists `Error` twice, which `contractimport!`
+refuses, so its test loads this file as bytes.
 
 | File | Contract | Contract ID | wasm SHA-256 |
 | --- | --- | --- | --- |

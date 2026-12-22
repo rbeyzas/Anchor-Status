@@ -75,7 +75,10 @@ pub struct WithdrawalRequest {
 }
 
 #[derive(Clone)]
-#[contracttype]
+// Exported only when this crate is the contract, as `Error` (errors.rs):
+// the oracle has its own `DataKey`.
+#[cfg_attr(feature = "contract", contracttype)]
+#[cfg_attr(not(feature = "contract"), contracttype(export = false))]
 pub enum DataKey {
     Admin,
     OracleAddress,

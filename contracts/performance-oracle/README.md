@@ -188,8 +188,11 @@ testnet RPC).
 
 ## Tests
 
-`cargo test` (also exercises the real cross-contract call via `testutils`;
-no network access needed). It includes four property tests of the quorum
+`(cd ../anchor-registry && stellar contract build) && stellar contract build
+&& cargo test` (also exercises the real cross-contract call via `testutils`;
+no network access needed). `tests/upgrade_2026_12.rs` upgrades the code
+testnet ran on 21 December 2026 (`../fixtures`) to this code, registry
+first, and needs both wasm files built. It includes four property tests of the quorum
 arithmetic, 10,000 random rounds each (`src/proptests.rs`). The fuzz target
 in `fuzz/` runs random sequences of cards, reports and unauthorized
 attempts against a real registry and oracle pair and checks them against a

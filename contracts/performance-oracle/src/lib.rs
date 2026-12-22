@@ -12,7 +12,7 @@ mod proptests;
 mod test;
 
 use anchor_registry::{AnchorInfo, AnchorRegistryClient, AnchorState, PendingDelay, PendingUpgrade, SourceType};
-use errors::Error;
+pub use errors::Error;
 use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Symbol, Vec};
 pub use quorum::{FLAG_REPORTER_DISAGREEMENT, MAX_REPORTERS};
 pub use types::{
