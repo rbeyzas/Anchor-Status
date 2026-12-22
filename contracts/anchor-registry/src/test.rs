@@ -5,7 +5,7 @@ use std::string::ToString;
 use super::*;
 use soroban_sdk::{
     testutils::{storage::Persistent as _, Address as _, Events as _, Ledger},
-    BytesN, Env, String,
+    BytesN, Env, IntoVal, String,
 };
 
 fn setup(env: &Env) -> (AnchorRegistryClient<'_>, Address, Address, Address, token::Client<'_>) {
@@ -717,6 +717,14 @@ fn every_state_change_publishes_one_event() {
     assert_event(&env, &["upgrade_proposed"]);
     client.cancel_upgrade();
     assert_event(&env, &["upgrade_cancelled"]);
+
+    let (claimed_id, _operator) = claimed(&env, &client);
+    client.announce_maintenance(&claimed_id, &NOW, &(NOW + HOUR), &note(&env));
+    assert_event(&env, &["maintenance_announced", "anchor_1"]);
+    client.cancel_maintenance(&claimed_id);
+    assert_event(&env, &["maintenance_cancelled", "anchor_1"]);
+    client.retire_anchor(&claimed_id, &note(&env));
+    assert_event(&env, &["anchor_retired", "anchor_1"]);
 }
 
 #[test]
@@ -852,4 +860,243 @@ fn only_the_oracle_sets_a_signing_key() {
     let id = register(&env, &client, &Address::generate(&env), "anchor_1");
     env.set_auths(&[]);
     assert!(client.try_set_signing_key(&id, &BytesN::from_array(&env, &[3; 32])).is_err());
+}
+
+// ---- Maintenance windows (Instaward 2, deliverable 1) ----
+
+const NOW: u64 = 1_800_000_000;
+const HOUR: u64 = 3_600;
+
+fn note(env: &Env) -> BytesN<32> {
+    BytesN::from_array(env, &[9; 32])
+}
+
+/// An anchor its own operator has claimed, with the clock at NOW.
+fn claimed(env: &Env, client: &AnchorRegistryClient<'_>) -> (Symbol, Address) {
+    env.ledger().with_mut(|l| l.timestamp = NOW);
+    let (id, key) = claimable(env, client, 7);
+    let operator = Address::generate(env);
+    client.claim_anchor(&id, &operator, &sign(env, &key, &client.claim_message(&id, &operator)));
+    (id, operator)
+}
+
+/// Signs the next call as `who` only.
+fn only_signed_by(env: &Env, client: &AnchorRegistryClient<'_>, who: &Address, fn_name: &str, args: Vec<soroban_sdk::Val>) {
+    use soroban_sdk::testutils::{MockAuth, MockAuthInvoke};
+    env.mock_auths(&[MockAuth {
+        address: who,
+        invoke: &MockAuthInvoke { contract: &client.address, fn_name, args, sub_invokes: &[] },
+    }]);
+}
+
+#[test]
+fn a_claimed_operator_announces_a_window() {
+    let env = Env::default();
+    let (client, _admin, _oracle, _token, _tc) = setup(&env);
+    let (id, operator) = claimed(&env, &client);
+    assert_eq!(client.get_maintenance(&id), None);
+    let before = client.get_anchor_info(&id);
+
+    let (starts_at, ends_at) = (NOW + HOUR, NOW + 3 * HOUR);
+    only_signed_by(&env, &client, &operator, "announce_maintenance", (&id, starts_at, ends_at, note(&env)).into_val(&env));
+    client.announce_maintenance(&id, &starts_at, &ends_at, &note(&env));
+    assert_eq!(
+        client.get_maintenance(&id),
+        Some(MaintenanceWindow { starts_at, ends_at, note_hash: note(&env), announced_at: NOW, cancelled: false })
+    );
+    assert_eq!(client.get_anchor_info(&id), before, "an announcement touches neither the score nor the record");
+}
+
+#[test]
+fn only_the_claimed_operator_announces_or_cancels() {
+    let env = Env::default();
+    let (client, admin, _oracle, _token, _tc) = setup(&env);
+    let (id, _operator) = claimed(&env, &client);
+    let args: Vec<soroban_sdk::Val> = (&id, NOW, NOW + HOUR, note(&env)).into_val(&env);
+    for outsider in [Address::generate(&env), admin] {
+        only_signed_by(&env, &client, &outsider, "announce_maintenance", args.clone());
+        assert!(client.try_announce_maintenance(&id, &NOW, &(NOW + HOUR), &note(&env)).is_err());
+        assert_eq!(client.get_maintenance(&id), None);
+    }
+
+    env.mock_all_auths();
+    client.announce_maintenance(&id, &NOW, &(NOW + HOUR), &note(&env));
+    only_signed_by(&env, &client, &Address::generate(&env), "cancel_maintenance", (&id,).into_val(&env));
+    assert!(client.try_cancel_maintenance(&id).is_err());
+    assert!(!client.get_maintenance(&id).unwrap().cancelled);
+}
+
+#[test]
+fn an_unclaimed_anchor_has_no_operator_actions() {
+    let env = Env::default();
+    let (client, _admin, _oracle, _token, _tc) = setup(&env);
+    env.ledger().with_mut(|l| l.timestamp = NOW);
+    // Registered, its record names an operator, but no key of its own did.
+    let id = register(&env, &client, &Address::generate(&env), "anchor_1");
+    let announced = client.try_announce_maintenance(&id, &NOW, &(NOW + HOUR), &note(&env));
+    assert_eq!(announced, Err(Ok(Error::NotClaimed)));
+    assert_eq!(client.try_cancel_maintenance(&id), Err(Ok(Error::NotClaimed)));
+
+    let unknown = Symbol::new(&env, "missing");
+    let announced = client.try_announce_maintenance(&unknown, &NOW, &(NOW + HOUR), &note(&env));
+    assert_eq!(announced, Err(Ok(Error::AnchorNotFound)));
+}
+
+#[test]
+fn a_window_must_be_ahead_and_at_most_72_hours() {
+    let env = Env::default();
+    let (client, _admin, _oracle, _token, _tc) = setup(&env);
+    let (id, _operator) = claimed(&env, &client);
+    let announce = |starts_at: u64, ends_at: u64| client.try_announce_maintenance(&id, &starts_at, &ends_at, &note(&env));
+
+    assert_eq!(announce(NOW - 1, NOW + HOUR), Err(Ok(Error::MaintenanceInPast)));
+    assert_eq!(announce(NOW + HOUR, NOW + HOUR), Err(Ok(Error::InvalidMaintenanceWindow)));
+    assert_eq!(announce(NOW + HOUR, NOW), Err(Ok(Error::InvalidMaintenanceWindow)));
+    assert_eq!(announce(NOW, NOW + MAX_MAINTENANCE_SECONDS + 1), Err(Ok(Error::MaintenanceTooLong)));
+    assert_eq!(announce(NOW, u64::MAX), Err(Ok(Error::MaintenanceTooLong)));
+    let far = NOW + MAX_MAINTENANCE_NOTICE_SECONDS;
+    assert_eq!(announce(far + 1, far + HOUR), Err(Ok(Error::MaintenanceTooFarAhead)));
+    assert_eq!(client.get_maintenance(&id), None, "a refused window leaves nothing behind");
+
+    // Exactly at both limits: from this second, for 72 hours.
+    assert_eq!(announce(NOW, NOW + 72 * HOUR), Ok(Ok(())));
+}
+
+#[test]
+fn one_window_at_a_time_until_it_ends_or_is_cancelled() {
+    let env = Env::default();
+    let (client, _admin, _oracle, _token, _tc) = setup(&env);
+    let (id, _operator) = claimed(&env, &client);
+    let ends_at = NOW + 2 * HOUR;
+    client.announce_maintenance(&id, &(NOW + HOUR), &ends_at, &note(&env));
+    let again = |starts_at: u64| client.try_announce_maintenance(&id, &starts_at, &(starts_at + HOUR), &note(&env));
+
+    assert_eq!(again(NOW + 5 * HOUR), Err(Ok(Error::MaintenancePending)), "while upcoming");
+    env.ledger().with_mut(|l| l.timestamp = ends_at - 1);
+    assert_eq!(again(NOW + 5 * HOUR), Err(Ok(Error::MaintenancePending)), "while running");
+    // ends_at is the first second after the window.
+    env.ledger().with_mut(|l| l.timestamp = ends_at);
+    assert_eq!(client.try_cancel_maintenance(&id), Err(Ok(Error::NoMaintenance)), "it is over");
+    assert_eq!(again(NOW + 5 * HOUR), Ok(Ok(())));
+
+    client.cancel_maintenance(&id);
+    assert_eq!(again(NOW + 6 * HOUR), Ok(Ok(())), "a cancelled window makes room");
+}
+
+#[test]
+fn a_cancelled_window_stays_on_record() {
+    let env = Env::default();
+    let (client, _admin, _oracle, _token, _tc) = setup(&env);
+    let (id, operator) = claimed(&env, &client);
+    assert_eq!(client.try_cancel_maintenance(&id), Err(Ok(Error::NoMaintenance)), "nothing announced");
+    client.announce_maintenance(&id, &NOW, &(NOW + HOUR), &note(&env));
+    let window = client.get_maintenance(&id).unwrap();
+
+    only_signed_by(&env, &client, &operator, "cancel_maintenance", (&id,).into_val(&env));
+    client.cancel_maintenance(&id);
+    assert_eq!(client.get_maintenance(&id), Some(MaintenanceWindow { cancelled: true, ..window }));
+    env.mock_all_auths();
+    assert_eq!(client.try_cancel_maintenance(&id), Err(Ok(Error::NoMaintenance)), "cancelled once already");
+}
+
+#[test]
+fn a_new_claim_moves_the_window_to_the_new_operator() {
+    let env = Env::default();
+    let (client, _admin, _oracle, _token, _tc) = setup(&env);
+    let (id, before) = claimed(&env, &client);
+    client.announce_maintenance(&id, &NOW, &(NOW + HOUR), &note(&env));
+
+    let after = Address::generate(&env);
+    let key = SigningKey::from_bytes(&[7; 32]);
+    client.claim_anchor(&id, &after, &sign(&env, &key, &client.claim_message(&id, &after)));
+    assert!(!client.get_maintenance(&id).unwrap().cancelled, "the claim leaves the window as it was");
+
+    only_signed_by(&env, &client, &before, "cancel_maintenance", (&id,).into_val(&env));
+    assert!(client.try_cancel_maintenance(&id).is_err(), "the previous operator has no say left");
+    only_signed_by(&env, &client, &after, "cancel_maintenance", (&id,).into_val(&env));
+    client.cancel_maintenance(&id);
+
+    only_signed_by(&env, &client, &before, "announce_maintenance", (&id, NOW, NOW + HOUR, note(&env)).into_val(&env));
+    assert!(client.try_announce_maintenance(&id, &NOW, &(NOW + HOUR), &note(&env)).is_err());
+}
+
+#[test]
+fn a_deactivated_anchor_announces_nothing_but_can_still_cancel() {
+    let env = Env::default();
+    let (client, _admin, _oracle, _token, _tc) = setup(&env);
+    let (id, _operator) = claimed(&env, &client);
+    client.announce_maintenance(&id, &NOW, &(NOW + HOUR), &note(&env));
+    client.deactivate_anchor(&id, &String::from_str(&env, "test"));
+    client.cancel_maintenance(&id);
+    let announced = client.try_announce_maintenance(&id, &NOW, &(NOW + HOUR), &note(&env));
+    assert_eq!(announced, Err(Ok(Error::AnchorDeactivated)));
+
+    // Removing the record takes its window with it.
+    client.remove_anchor(&id);
+    assert_eq!(client.get_maintenance(&id), None);
+}
+
+// ---- Retirement by the operator (Instaward 2, deliverable 1) ----
+
+#[test]
+fn a_claimed_operator_retires_its_anchor() {
+    let env = Env::default();
+    let (client, _admin, _oracle, token_address, token_client) = setup(&env);
+    let (id, operator) = claimed(&env, &client);
+    mint(&env, &token_address, &operator, 500);
+    client.stake(&id, &500);
+    client.update_score(&id, &88);
+
+    only_signed_by(&env, &client, &operator, "retire_anchor", (&id, note(&env)).into_val(&env));
+    client.retire_anchor(&id, &note(&env));
+    assert_eq!(
+        client.get_anchor_status(&id),
+        AnchorStatus { state: AnchorState::Deactivated, reason: String::from_str(&env, RETIRED_REASON), since: NOW }
+    );
+    assert_eq!(client.get_anchor_info(&id).score, 88, "the record stays as it was");
+    assert_eq!(client.list_anchors(), soroban_sdk::vec![&env, id.clone()], "and stays readable in the index");
+
+    env.mock_all_auths();
+    assert_eq!(client.try_update_score(&id, &90), Err(Ok(Error::AnchorDeactivated)));
+    assert_eq!(client.try_stake(&id, &1), Err(Ok(Error::AnchorDeactivated)));
+    assert_eq!(client.try_retire_anchor(&id, &note(&env)), Err(Ok(Error::AnchorDeactivated)), "once is enough");
+
+    // The operator's money is not locked in.
+    client.request_withdrawal(&id, &500);
+    env.ledger().with_mut(|l| l.timestamp += WITHDRAWAL_COOLDOWN_SECONDS);
+    client.withdraw_stake(&id);
+    assert_eq!(token_client.balance(&operator), 500);
+}
+
+#[test]
+fn only_the_claimed_operator_retires_an_anchor() {
+    let env = Env::default();
+    let (client, admin, _oracle, _token, _tc) = setup(&env);
+    let (id, _operator) = claimed(&env, &client);
+    for outsider in [Address::generate(&env), admin] {
+        only_signed_by(&env, &client, &outsider, "retire_anchor", (&id, note(&env)).into_val(&env));
+        assert!(client.try_retire_anchor(&id, &note(&env)).is_err());
+    }
+    env.mock_all_auths();
+    // Unclaimed: whoever registered it is not its operator.
+    let unclaimed = register(&env, &client, &Address::generate(&env), "anchor_2");
+    assert_eq!(client.try_retire_anchor(&unclaimed, &note(&env)), Err(Ok(Error::NotClaimed)));
+    assert_eq!(client.try_retire_anchor(&Symbol::new(&env, "missing"), &note(&env)), Err(Ok(Error::AnchorNotFound)));
+    for anchor_id in [&id, &unclaimed] {
+        assert_eq!(client.get_anchor_status(anchor_id).state, AnchorState::Active);
+    }
+}
+
+#[test]
+fn only_the_admin_brings_a_retired_anchor_back() {
+    let env = Env::default();
+    let (client, admin, _oracle, _token, _tc) = setup(&env);
+    let (id, operator) = claimed(&env, &client);
+    client.retire_anchor(&id, &note(&env));
+    only_signed_by(&env, &client, &operator, "reactivate_anchor", (&id,).into_val(&env));
+    assert!(client.try_reactivate_anchor(&id).is_err());
+    only_signed_by(&env, &client, &admin, "reactivate_anchor", (&id,).into_val(&env));
+    client.reactivate_anchor(&id);
+    assert_eq!(client.get_anchor_status(&id).state, AnchorState::Active);
+    assert_eq!(client.get_claim(&id).unwrap().operator, operator, "still claimed by the same operator");
 }

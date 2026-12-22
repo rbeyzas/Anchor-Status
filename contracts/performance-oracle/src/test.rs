@@ -647,7 +647,7 @@ fn a_replayed_or_older_card_is_rejected() {
 
     let replay = h.oracle.try_publish_score_card(&reporter, &anchor_id, &card(&env, 90, 61, 7_200));
     let older = h.oracle.try_publish_score_card(&reporter, &anchor_id, &card(&env, 90, 61, 3_600));
-    assert_eq!(replay, Err(Ok(Error::StaleScoreCard)));
+    assert_eq!(replay, Err(Ok(Error::DuplicateSubmission)));
     assert_eq!(older, Err(Ok(Error::StaleScoreCard)));
     assert_eq!(h.oracle.get_score(&anchor_id), 81);
 
@@ -827,6 +827,23 @@ fn a_deactivated_anchor_gets_no_report_or_card_until_reactivated() {
     assert_eq!(h.registry.get_anchor_info(&anchor_id).score, 81);
 }
 
+#[test]
+fn an_anchor_its_operator_retired_gets_no_new_card() {
+    let env = Env::default();
+    let h = setup(&env);
+    let (r, id, _operator) = disputable(&h, 2, 2);
+    let before = h.oracle.get_score_card(&id);
+    assert!(before.is_some());
+
+    h.registry.retire_anchor(&id, &evidence(&env));
+    assert_eq!(
+        h.oracle.try_publish_score_card(&r[0], &id, &scored(&env, 95, 10_800, 1)),
+        Err(Ok(Error::AnchorDeactivated))
+    );
+    assert!(h.oracle.get_pending_round(&id).is_none(), "a refused card opens no round");
+    assert_eq!(h.oracle.get_score_card(&id), before, "its last card stays on record");
+}
+
 mod live_registry {
     soroban_sdk::contractimport!(file = "../fixtures/anchor_registry_live.wasm");
 }
@@ -987,15 +1004,190 @@ fn a_newer_window_replaces_an_unfinished_round_and_an_older_one_is_stale() {
     assert_eq!(h.oracle.try_publish_score_card(&r[0], &id, &scored(&env, 70, 7_200, 1)), Err(Ok(Error::StaleScoreCard)));
 }
 
+// --- Late cards and reporter stats (Instaward 2, deliverable 2) ---
+
+fn stats(h: &Harness, r: &Address) -> (u32, u32) {
+    let s = h.oracle.get_reporter_stats(r);
+    (s.rounds_joined, s.outliers)
+}
+
 #[test]
-fn a_late_card_for_a_finished_round_is_stale() {
+fn a_late_card_joins_the_median_and_reaches_the_registry() {
+    let env = Env::default();
+    let h = setup(&env);
+    let (r, id) = quorum_setup(&h, 3, 2, 30);
+    h.oracle.publish_score_card(&r[0], &id, &scored(&env, 90, 7_200, 1));
+    h.oracle.publish_score_card(&r[1], &id, &scored(&env, 70, 7_200, 2));
+    assert_eq!(h.registry.get_anchor_info(&id).score, 70, "final at the threshold, as before");
+    at(&env, NOW + 60);
+    assert_eq!(h.oracle.publish_score_card(&r[2], &id, &scored(&env, 80, 7_200, 3)), 80);
+    assert_eq!(
+        event_topics(&env).iter().filter(|t| ["score_card_submitted", "quorum_reached", "score_card_published"].contains(&t.as_str())).count(),
+        3
+    );
+    let c = h.oracle.get_score_card(&id).unwrap();
+    assert_eq!((c.score, c.window_end, c.published_at), (80, 7_200, NOW + 60));
+    assert_eq!(c.inputs_hash, BytesN::from_array(&env, &[3u8; 32]));
+    assert_eq!(h.registry.get_anchor_info(&id).score, 80);
+    let q = h.oracle.get_quorum_info(&id).unwrap();
+    assert_eq!((q.reporters.len(), q.spread), (3, 20));
+    assert_eq!(h.oracle.get_pending_round(&id), None);
+}
+
+#[test]
+fn a_late_card_settles_a_disagreement_and_the_stats_follow() {
+    // Whoever is late: the new reporter, or one that was here before it.
+    for order in [[0, 1, 2], [1, 2, 0], [2, 0, 1]] {
+        let env = Env::default();
+        let h = setup(&env);
+        let (r, id) = quorum_setup(&h, 3, 2, 10);
+        let scores = [90, 88, 50]; // the third stands apart
+        for i in &order[..2] {
+            h.oracle.publish_score_card(&r[*i], &id, &scored(&env, scores[*i], 7_200, *i as u8));
+        }
+        h.oracle.publish_score_card(&r[order[2]], &id, &scored(&env, scores[order[2]], 7_200, order[2] as u8));
+        let c = h.oracle.get_score_card(&id).unwrap();
+        assert_eq!(c.score, 88);
+        let q = h.oracle.get_quorum_info(&id).unwrap();
+        assert_eq!(q.outliers, Vec::from_array(&env, [r[2].clone()]), "only the reporter that stands apart is named");
+        assert_eq!([stats(&h, &r[0]), stats(&h, &r[1]), stats(&h, &r[2])], [(1, 0), (1, 0), (1, 1)], "order {order:?}");
+    }
+}
+
+#[test]
+fn a_reporter_cleared_by_a_late_card_loses_the_outlier_mark() {
+    let env = Env::default();
+    let h = setup(&env);
+    let (r, id) = quorum_setup(&h, 3, 2, 10);
+    // Of two far apart, the lower median makes the higher one the outlier.
+    h.oracle.publish_score_card(&r[0], &id, &scored(&env, 90, 7_200, 1));
+    h.oracle.publish_score_card(&r[1], &id, &scored(&env, 60, 7_200, 2));
+    assert_eq!([stats(&h, &r[0]), stats(&h, &r[1])], [(1, 1), (1, 0)]);
+    h.oracle.publish_score_card(&r[2], &id, &scored(&env, 89, 7_200, 3));
+    assert_eq!(events_named(&env, "reporter_outlier"), 1, "only the newly named one");
+    assert_eq!([stats(&h, &r[0]), stats(&h, &r[1]), stats(&h, &r[2])], [(1, 0), (1, 1), (1, 0)]);
+}
+
+#[test]
+fn a_reporter_has_one_card_per_round_late_or_not() {
     let env = Env::default();
     let h = setup(&env);
     let (r, id) = quorum_setup(&h, 3, 2, 10);
     h.oracle.publish_score_card(&r[0], &id, &scored(&env, 70, 7_200, 1));
     h.oracle.publish_score_card(&r[1], &id, &scored(&env, 70, 7_200, 2));
-    assert_eq!(h.oracle.try_publish_score_card(&r[2], &id, &scored(&env, 90, 7_200, 3)), Err(Ok(Error::StaleScoreCard)));
-    assert_eq!(h.oracle.get_score_card(&id).unwrap().score, 70);
+    h.oracle.publish_score_card(&r[2], &id, &scored(&env, 72, 7_200, 3));
+    let card_before = h.oracle.get_score_card(&id);
+    for reporter in &r {
+        assert_eq!(
+            h.oracle.try_publish_score_card(reporter, &id, &scored(&env, 99, 7_200, 9)),
+            Err(Ok(Error::DuplicateSubmission))
+        );
+        assert_eq!(stats(&h, reporter), (1, 0));
+    }
+    assert_eq!(h.oracle.get_score_card(&id), card_before);
+}
+
+#[test]
+fn a_late_card_must_use_the_rounds_methodology() {
+    let env = Env::default();
+    let h = setup(&env);
+    let (r, id) = quorum_setup(&h, 3, 2, 10);
+    h.oracle.publish_score_card(&r[0], &id, &scored(&env, 70, 7_200, 1));
+    h.oracle.publish_score_card(&r[1], &id, &scored(&env, 70, 7_200, 2));
+    let other = ScoreCardInput { methodology_version: 2, ..scored(&env, 70, 7_200, 3) };
+    assert_eq!(h.oracle.try_publish_score_card(&r[2], &id, &other), Err(Ok(Error::MethodologyMismatch)));
+}
+
+#[test]
+fn the_next_windows_first_card_closes_the_final_round() {
+    let env = Env::default();
+    let h = setup(&env);
+    let (r, id) = quorum_setup(&h, 3, 2, 10);
+    h.oracle.publish_score_card(&r[0], &id, &scored(&env, 70, 7_200, 1));
+    h.oracle.publish_score_card(&r[1], &id, &scored(&env, 70, 7_200, 2));
+    h.oracle.publish_score_card(&r[0], &id, &scored(&env, 71, 10_800, 1));
+    let late = || h.oracle.try_publish_score_card(&r[2], &id, &scored(&env, 90, 7_200, 3));
+    assert_eq!(late(), Err(Ok(Error::StaleScoreCard)));
+    assert_eq!(h.oracle.get_pending_round(&id).unwrap().window_end, 10_800, "the open round is untouched");
+    h.oracle.publish_score_card(&r[1], &id, &scored(&env, 71, 10_800, 2));
+    assert_eq!(late(), Err(Ok(Error::StaleScoreCard)));
+    assert_eq!(stats(&h, &r[2]), (0, 0));
+    assert_eq!(stats(&h, &r[0]), (2, 0));
+}
+
+#[test]
+fn a_dispute_closes_the_round_to_late_cards_whatever_its_outcome() {
+    // None: still open. Otherwise what the reporters decided.
+    for uphold in [None, Some(true), Some(false)] {
+        let env = Env::default();
+        let h = setup(&env);
+        let (r, id, operator) = disputable(&h, 3, 2);
+        h.oracle.open_dispute(&operator, &id, &7_200, &3, &evidence(&env));
+        if let Some(uphold) = uphold {
+            h.oracle.vote_dispute(&r[0], &id, &uphold);
+            h.oracle.vote_dispute(&r[1], &id, &uphold);
+        }
+        let before = (h.oracle.get_dispute(&id), h.oracle.get_verdict(&id), h.registry.get_anchor_info(&id).score);
+        assert_eq!(
+            h.oracle.try_publish_score_card(&r[2], &id, &scored(&env, 90, 7_200, 3)),
+            Err(Ok(Error::StaleScoreCard)),
+            "{uphold:?}"
+        );
+        assert_eq!((h.oracle.get_dispute(&id), h.oracle.get_verdict(&id), h.registry.get_anchor_info(&id).score), before);
+        // The next window is open to everyone again.
+        h.oracle.publish_score_card(&r[2], &id, &scored(&env, 90, 10_800, 3));
+    }
+}
+
+#[test]
+fn a_final_round_takes_late_cards_for_two_days() {
+    let env = Env::default();
+    let h = setup(&env);
+    let (r, id) = quorum_setup(&h, 4, 2, 10);
+    h.oracle.publish_score_card(&r[0], &id, &scored(&env, 70, 7_200, 1));
+    h.oracle.publish_score_card(&r[1], &id, &scored(&env, 70, 7_200, 2));
+    let key = DataKey::FinalRound(id.clone());
+    use soroban_sdk::testutils::storage::Temporary as _;
+    env.as_contract(&h.oracle.address, || {
+        assert_eq!(env.storage().temporary().get_ttl(&key), ROUND_TTL_LEDGERS);
+        // What the ledger does once the entry's time is up.
+        env.storage().temporary().remove(&key);
+    });
+    assert_eq!(
+        h.oracle.try_publish_score_card(&r[2], &id, &scored(&env, 90, 7_200, 3)),
+        Err(Ok(Error::StaleScoreCard))
+    );
+}
+
+#[test]
+fn a_round_never_holds_more_than_seven_cards() {
+    let env = Env::default();
+    let h = setup(&env);
+    let (r, id) = quorum_setup(&h, MAX_REPORTERS, 2, 100);
+    for (i, reporter) in r.iter().enumerate() {
+        h.oracle.publish_score_card(reporter, &id, &scored(&env, 70, 7_200, i as u8));
+    }
+    // A replacement for a reporter whose card is already in the round.
+    h.oracle.revoke_reporter(&r[0]);
+    let eighth = Address::generate(&env);
+    h.oracle.authorize_reporter(&eighth, &SourceType::RealMainnet);
+    assert_eq!(
+        h.oracle.try_publish_score_card(&eighth, &id, &scored(&env, 90, 7_200, 9)),
+        Err(Ok(Error::StaleScoreCard))
+    );
+    assert_eq!(h.oracle.get_quorum_info(&id).unwrap().reporters.len(), MAX_REPORTERS);
+}
+
+#[test]
+fn a_round_that_never_became_final_counts_for_nobody() {
+    let env = Env::default();
+    let h = setup(&env);
+    let (r, id) = quorum_setup(&h, 2, 2, 10);
+    h.oracle.publish_score_card(&r[0], &id, &scored(&env, 70, 7_200, 1));
+    assert_eq!(stats(&h, &r[0]), (0, 0));
+    h.oracle.publish_score_card(&r[1], &id, &scored(&env, 70, 10_800, 2));
+    h.oracle.publish_score_card(&r[0], &id, &scored(&env, 70, 10_800, 1));
+    assert_eq!([stats(&h, &r[0]), stats(&h, &r[1])], [(1, 0), (1, 0)]);
 }
 
 #[test]
@@ -1113,6 +1305,191 @@ fn a_source_type_has_at_most_seven_reporters() {
         h.oracle.try_authorize_reporter(&Address::generate(&env), &SourceType::RealMainnet),
         Err(Ok(Error::TooManyReporters))
     );
+}
+
+// --- Applications and archive roots (Instaward 2, deliverable 2) ---
+
+#[test]
+fn an_application_is_recorded_and_grants_nothing() {
+    let env = Env::default();
+    let h = setup(&env);
+    let (_, id) = mainnet_anchor(&h);
+    at(&env, 1_000_000);
+    let applicant = Address::generate(&env);
+    let hash = BytesN::from_array(&env, &[5; 32]);
+    h.oracle.apply_reporter(&applicant, &SourceType::RealMainnet, &hash);
+    assert_eq!(event_topics(&env), ["reporter_applied"]);
+    assert_eq!(
+        h.oracle.get_applications(),
+        Vec::from_array(
+            &env,
+            [ReporterApplication {
+                reporter: applicant.clone(),
+                source_type: SourceType::RealMainnet,
+                metadata_hash: hash,
+                applied_at: 1_000_000,
+            }]
+        )
+    );
+    assert_eq!(h.oracle.get_reporter_source_type(&applicant), None);
+    assert_eq!(
+        h.oracle.try_publish_score_card(&applicant, &id, &card(&env, 80, 90, 900_000)),
+        Err(Ok(Error::NotAuthorizedReporter))
+    );
+    assert_eq!(
+        h.oracle.try_commit_archive_root(&applicant, &1, &BytesN::from_array(&env, &[1; 32])),
+        Err(Ok(Error::NotAuthorizedReporter))
+    );
+}
+
+#[test]
+fn only_the_applicant_applies_and_only_the_admin_approves() {
+    let env = Env::default();
+    let h = setup(&env);
+    let applicant = Address::generate(&env);
+    let hash = BytesN::from_array(&env, &[5; 32]);
+    h.oracle.apply_reporter(&applicant, &SourceType::RealMainnet, &hash);
+    // The applicant's own signature is not enough to approve it.
+    env.mock_auths(&[soroban_sdk::testutils::MockAuth {
+        address: &applicant,
+        invoke: &soroban_sdk::testutils::MockAuthInvoke {
+            contract: &h.oracle.address,
+            fn_name: "authorize_reporter",
+            args: soroban_sdk::IntoVal::into_val(&(applicant.clone(), SourceType::RealMainnet), &env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(h.oracle.try_authorize_reporter(&applicant, &SourceType::RealMainnet).is_err());
+    env.set_auths(&[]);
+    assert!(h.oracle.try_apply_reporter(&Address::generate(&env), &SourceType::RealMainnet, &hash).is_err());
+    assert_eq!(h.oracle.get_applications().len(), 1);
+    assert_eq!(h.oracle.get_reporters(&SourceType::RealMainnet).len(), 0);
+
+    env.mock_auths(&[soroban_sdk::testutils::MockAuth {
+        address: &h.admin,
+        invoke: &soroban_sdk::testutils::MockAuthInvoke {
+            contract: &h.oracle.address,
+            fn_name: "authorize_reporter",
+            args: soroban_sdk::IntoVal::into_val(&(applicant.clone(), SourceType::RealMainnet), &env),
+            sub_invokes: &[],
+        },
+    }]);
+    h.oracle.authorize_reporter(&applicant, &SourceType::RealMainnet);
+    assert_eq!(h.oracle.get_reporters(&SourceType::RealMainnet), Vec::from_array(&env, [applicant]));
+    assert_eq!(h.oracle.get_applications().len(), 0, "an approved application leaves the list");
+}
+
+#[test]
+fn an_eighth_applicant_is_refused_until_a_place_is_free() {
+    let env = Env::default();
+    let h = setup(&env);
+    let seven: std::vec::Vec<Address> = (0..MAX_REPORTERS).map(|_| Address::generate(&env)).collect();
+    for r in &seven {
+        h.oracle.authorize_reporter(r, &SourceType::RealMainnet);
+    }
+    let eighth = Address::generate(&env);
+    h.oracle.apply_reporter(&eighth, &SourceType::RealMainnet, &BytesN::from_array(&env, &[5; 32]));
+    assert_eq!(
+        h.oracle.try_authorize_reporter(&eighth, &SourceType::RealMainnet),
+        Err(Ok(Error::TooManyReporters))
+    );
+    assert_eq!(h.oracle.get_reporter_source_type(&eighth), None);
+    assert_eq!(h.oracle.get_applications().len(), 1, "still waiting");
+    h.oracle.revoke_reporter(&seven[0]);
+    h.oracle.authorize_reporter(&eighth, &SourceType::RealMainnet);
+    assert_eq!(h.oracle.get_applications().len(), 0);
+}
+
+#[test]
+fn applying_again_replaces_the_application_and_a_reporter_does_not_apply() {
+    let env = Env::default();
+    let h = setup(&env);
+    let r = Address::generate(&env);
+    let hash = |n| BytesN::from_array(&env, &[n; 32]);
+    h.oracle.apply_reporter(&r, &SourceType::RealMainnet, &hash(1));
+    h.oracle.apply_reporter(&r, &SourceType::RealTestnet, &hash(2));
+    let list = h.oracle.get_applications();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list.get_unchecked(0).metadata_hash, hash(2));
+    assert_eq!(list.get_unchecked(0).source_type, SourceType::RealTestnet);
+    h.oracle.authorize_reporter(&r, &SourceType::RealTestnet);
+    assert_eq!(
+        h.oracle.try_apply_reporter(&r, &SourceType::RealTestnet, &hash(3)),
+        Err(Ok(Error::AlreadyReporter))
+    );
+    // Asking to move to another source type is a real request.
+    h.oracle.apply_reporter(&r, &SourceType::RealMainnet, &hash(3));
+    assert_eq!(h.oracle.get_applications().len(), 1);
+}
+
+#[test]
+fn a_flood_of_applications_stays_bounded_and_blocks_nobody() {
+    let env = Env::default();
+    let h = setup(&env);
+    let hash = BytesN::from_array(&env, &[5; 32]);
+    let first = Address::generate(&env);
+    h.oracle.apply_reporter(&first, &SourceType::RealMainnet, &hash);
+    for _ in 0..MAX_APPLICATIONS {
+        h.oracle.apply_reporter(&Address::generate(&env), &SourceType::RealMainnet, &hash);
+    }
+    let list = h.oracle.get_applications();
+    assert_eq!(list.len(), MAX_APPLICATIONS);
+    assert!(!list.iter().any(|a| a.reporter == first), "the oldest made room");
+    // Pushed out, the applicant can still be approved or apply again.
+    h.oracle.apply_reporter(&first, &SourceType::RealMainnet, &hash);
+    assert_eq!(h.oracle.get_applications().last_unchecked().reporter, first);
+    h.oracle.authorize_reporter(&first, &SourceType::RealMainnet);
+    assert_eq!(h.oracle.get_applications().len(), MAX_APPLICATIONS - 1);
+}
+
+#[test]
+fn a_reporter_commits_one_archive_root_per_finished_day() {
+    let env = Env::default();
+    let h = setup(&env);
+    let (a, b) = (Address::generate(&env), Address::generate(&env));
+    h.oracle.authorize_reporter(&a, &SourceType::RealMainnet);
+    h.oracle.authorize_reporter(&b, &SourceType::RealMainnet);
+    let root = |n| BytesN::from_array(&env, &[n; 32]);
+    let day = 20_818u32; // 31 December 2026
+    let end = (u64::from(day) + 1) * 86_400;
+
+    at(&env, end - 1);
+    assert_eq!(h.oracle.try_commit_archive_root(&a, &day, &root(1)), Err(Ok(Error::ArchiveDayNotOver)));
+    at(&env, end);
+    h.oracle.commit_archive_root(&a, &day, &root(1));
+    assert_eq!(event_topics(&env), ["archive_root_committed"]);
+    assert_eq!(h.oracle.get_archive_root(&a, &day), Some(ArchiveRoot { root: root(1), committed_at: end }));
+
+    // Once: neither another root nor the same one again.
+    for again in [root(1), root(2)] {
+        assert_eq!(h.oracle.try_commit_archive_root(&a, &day, &again), Err(Ok(Error::ArchiveRootExists)));
+    }
+    assert_eq!(h.oracle.get_archive_root(&a, &day).unwrap().root, root(1));
+
+    // Each reporter has its own; a missed day can still be committed later.
+    assert_eq!(h.oracle.get_archive_root(&b, &day), None);
+    at(&env, end + 3 * 86_400);
+    h.oracle.commit_archive_root(&b, &day, &root(3));
+    assert_eq!(h.oracle.get_archive_root(&b, &day).unwrap().committed_at, end + 3 * 86_400);
+    assert_eq!(h.oracle.try_commit_archive_root(&a, &u32::MAX, &root(1)), Err(Ok(Error::ArchiveDayNotOver)));
+}
+
+#[test]
+fn only_an_authorized_reporter_commits_its_own_root() {
+    let env = Env::default();
+    let h = setup(&env);
+    at(&env, 100 * 86_400);
+    let root = BytesN::from_array(&env, &[1; 32]);
+    let r = Address::generate(&env);
+    assert_eq!(h.oracle.try_commit_archive_root(&r, &99, &root), Err(Ok(Error::NotAuthorizedReporter)));
+    h.oracle.authorize_reporter(&r, &SourceType::RealMainnet);
+    h.oracle.commit_archive_root(&r, &98, &root);
+    h.oracle.revoke_reporter(&r);
+    assert_eq!(h.oracle.try_commit_archive_root(&r, &99, &root), Err(Ok(Error::NotAuthorizedReporter)));
+    assert_eq!(h.oracle.get_archive_root(&r, &98).unwrap().root, root, "what it committed stays");
+    h.oracle.authorize_reporter(&r, &SourceType::RealMainnet);
+    env.set_auths(&[]);
+    assert!(h.oracle.try_commit_archive_root(&r, &99, &root).is_err(), "signed by the reporter itself");
 }
 
 #[test]

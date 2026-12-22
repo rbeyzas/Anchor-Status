@@ -1,5 +1,6 @@
 // npm run verify-score -- <bundle sha256 | url | file> [--anchor <id>] [--logs <dir>] [--testnet-log <file>]
 // npm run verify-score -- --quorum <anchor id>
+// npm run verify-score -- --archive <document sha256> [--reporter <G…>] [--day <UTC day>]
 //
 // With --quorum, rebuilds the anchor's on-chain card from every reporter's
 // own bundle: each fetched from that reporter's evidence URL (MonaRank's
@@ -13,6 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Address, contract, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { checkArchive, dateOf, dayOf, type DayManifest } from '../archive.js';
 import { SCORE_INPUTS_SCHEMA, sha256Hex } from '../evidence.js';
 import { computeCard, flagNames } from './engine.js';
 import { applyIncidents } from './incidents.js';
@@ -133,6 +135,73 @@ async function verifyQuorum(anchorId: string): Promise<boolean> {
 }
 
 /**
+ * Checks that an evidence document was in a reporter's archive on a day
+ * whose Merkle root is on-chain: the document hashes to its name, it is a
+ * leaf of the day's published manifest, its proof leads to the manifest's
+ * root, and that root is the one the reporter committed
+ * (PerformanceOracle.get_archive_root). Without --reporter, every reporter
+ * in MonaRank's stellar.toml is tried; without --day, the last 14 days.
+ */
+async function verifyArchive(hash: string, reporterOpt?: string, dayOpt?: string): Promise<boolean> {
+  const { config } = await import('../config.js');
+  const tomlUrl = process.env.STELLAR_TOML_URL ?? 'https://monarank.xyz/.well-known/stellar.toml';
+  const urls = evidenceUrlsFromToml(await (await fetch(tomlUrl)).text());
+  const reporters = reporterOpt ? [reporterOpt] : [...urls.keys()];
+  const today = dayOf(Date.now());
+  const days = dayOpt ? [Number(dayOpt)] : Array.from({ length: 14 }, (_, i) => today - 1 - i);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const oracle: any = await contract.Client.from({ contractId: config.performanceOracleContractId(), networkPassphrase: config.networkPassphrase, rpcUrl: config.rpcUrl });
+  // One server's keys share one evidence URL, and only one of them commits
+  // roots: fetch each URL's documents and manifests once, and try every key.
+  const fetched = new Map<string, Promise<Response>>();
+  const get = (url: string) => {
+    if (!fetched.has(url)) fetched.set(url, fetch(url));
+    return fetched.get(url)!.then((r) => r.clone());
+  };
+  let foundWithoutRoot = false;
+
+  for (const reporter of reporters) {
+    const base = urls.get(reporter) ?? DEFAULT_EVIDENCE_URL;
+    const doc = await get(`${base}${hash}.json`);
+    if (!doc.ok) continue;
+    const bytes = Buffer.from(await doc.arrayBuffer());
+    if (sha256Hex(bytes) !== hash) {
+      console.log(`document ${hash} from ${base} hashes to ${sha256Hex(bytes)}: it was altered`);
+      return false;
+    }
+    for (const day of days) {
+      const res = await get(`${base}days/${day}.json`);
+      if (!res.ok) continue;
+      const m = (await res.json()) as DayManifest;
+      const stored = (await oracle.get_archive_root({ reporter, day })).result;
+      const onChain = stored ? Buffer.from(stored.root as Uint8Array).toString('hex') : null;
+      const check = checkArchive(hash, m, day, onChain);
+      if (check.status === 'bad-manifest') {
+        console.log(`manifest ${base}days/${day}.json does not rebuild to its own root`);
+        return false;
+      }
+      if (check.status === 'not-in-manifest') continue;
+      if (check.status === 'no-root') {
+        foundWithoutRoot = true;
+        continue; // another key of the same server may hold the root
+      }
+      console.log(`document ${hash} (hash matches its name), from ${base}`);
+      console.log(`  in the archive of ${dateOf(day)} (day ${day}) of reporter ${reporter}: leaf ${m.leaves.indexOf(hash) + 1} of ${m.count}, proof of ${check.proof.length} step(s)`);
+      console.log(`  root from the proof ${check.root}`);
+      console.log(`  root on-chain       ${check.onChain}`);
+      console.log(check.status === 'match' ? 'match' : 'NO MATCH');
+      return check.status === 'match';
+    }
+  }
+  console.log(
+    foundWithoutRoot
+      ? `document ${hash} is in a published manifest, but no reporter has committed a root for that day yet`
+      : `document ${hash}: not found in any published day manifest of ${reporters.length} reporter(s) for days ${days.at(-1)}–${days[0]}`,
+  );
+  return false;
+}
+
+/**
  * Recomputes the per-day digests from a copy of the probe logs. The same
  * collector incidents the scorer applied are applied here, or every card
  * that cites one would look altered; `applyIncidents` reads its evidence
@@ -180,12 +249,17 @@ async function main() {
     const i = args.indexOf(name);
     return i >= 0 ? args[i + 1] : undefined;
   };
+  const archived = opt('--archive');
+  if (archived) {
+    if (!(await verifyArchive(archived, opt('--reporter'), opt('--day')))) process.exitCode = 1;
+    return;
+  }
   const quorumAnchor = opt('--quorum');
   if (quorumAnchor) {
     if (!(await verifyQuorum(quorumAnchor))) process.exitCode = 1;
     return;
   }
-  const ref = args.find((a, i) => !a.startsWith('--') && !['--anchor', '--logs', '--testnet-log'].includes(args[i - 1]));
+  const ref = args.find((a, i) => !a.startsWith('--') && !['--anchor', '--logs', '--testnet-log', '--reporter', '--day'].includes(args[i - 1]));
   if (!ref) {
     console.error('usage: npm run verify-score -- <bundle sha256 | url | file> [--anchor <id>] [--logs <dir>] [--testnet-log <file>]');
     process.exitCode = 2;

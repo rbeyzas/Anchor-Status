@@ -13,6 +13,26 @@ pub struct Initialized {
     pub registry: Address,
 }
 
+/// Someone asked to become a reporter; nothing is granted yet.
+#[contractevent(topics = ["reporter_applied"])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReporterApplied {
+    #[topic]
+    pub reporter: Address,
+    pub source_type: SourceType,
+    pub metadata_hash: BytesN<32>,
+}
+
+#[contractevent(topics = ["archive_root_committed"])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArchiveRootCommitted {
+    #[topic]
+    pub reporter: Address,
+    /// UTC days since 1 January 1970.
+    pub day: u32,
+    pub root: BytesN<32>,
+}
+
 #[contractevent(topics = ["reporter_authorized"])]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReporterAuthorized {

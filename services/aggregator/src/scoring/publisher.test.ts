@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { benignCardError, selectToPublish, windowEndFor } from './publisher.js';
+import { benignCardError, parseMinConfidence, selectToPublish, windowEndFor } from './publisher.js';
 import type { ScoreCard } from './types.js';
 
 const HOUR = 60 * 60 * 1000;
@@ -40,6 +40,34 @@ describe('selectToPublish with a quorum', () => {
 
   it('still never sends the same round twice', () => {
     expect(selectToPublish([{ anchorId: 'a', card: card(80, 100) }], { a: last(card(80, 100)) }, now, true)).toEqual([]);
+  });
+});
+
+describe('MIN_CARD_CONFIDENCE', () => {
+  const now = Date.parse('2026-12-30T18:00:00Z');
+  const cards = [0, 39, 59, 60, 100].map((confidence) => ({ anchorId: `c${confidence}`, card: { ...card(80, 200), confidence } }));
+  const ids = (min?: number, everyRound = true) => selectToPublish(cards, {}, now, everyRound, Infinity, min).map((c) => c.anchorId);
+
+  it('holds back cards under the minimum and leaves the others as they are', () => {
+    expect(ids(60).sort()).toEqual(['c100', 'c60']);
+    expect(ids(60, false).sort()).toEqual(['c100', 'c60']);
+    expect(selectToPublish(cards, {}, now, true, Infinity, 60).find((c) => c.anchorId === 'c60')).toBe(cards[3]);
+  });
+
+  it('holds back a card whose confidence fell after it was once published', () => {
+    const before = { published_at: new Date(now - HOUR).toISOString(), inputs_hash: 'h', card: card(80, 100) };
+    expect(selectToPublish([cards[2]], { c59: before }, now, true, Infinity, 60)).toEqual([]);
+  });
+
+  it('sends every card when it is not set', () => {
+    expect(ids().length).toBe(cards.length);
+    expect(ids(parseMinConfidence(undefined)).length).toBe(cards.length);
+    expect(parseMinConfidence('')).toBe(0);
+  });
+
+  it('refuses a value it cannot read', () => {
+    expect(parseMinConfidence('60')).toBe(60);
+    for (const bad of ['sixty', '-1', '101', '59.5', '60%']) expect(() => parseMinConfidence(bad)).toThrow(/MIN_CARD_CONFIDENCE/);
   });
 });
 
@@ -99,6 +127,20 @@ describe('signingKeyFromToml', async () => {
     const key = 'GBA7U6K6JNTVEATZNJOT66O6P2W6NLUYQI25JOA6MRM2GHTI26THJXAB';
     expect(signingKeyFromToml(`VERSION = "2.0.0"\nSIGNING_KEY = "${key}"\n`)).toBe(key);
     expect(signingKeyFromToml('VERSION = "2.0.0"\n')).toBeNull();
+  });
+
+  it('reads every valid TOML spelling, as the probe does', () => {
+    const key = 'GBA7U6K6JNTVEATZNJOT66O6P2W6NLUYQI25JOA6MRM2GHTI26THJXAB';
+    expect(signingKeyFromToml(`SIGNING_KEY = '${key}'\n`)).toBe(key);
+    expect(signingKeyFromToml(`"SIGNING_KEY"="${key}" # ours\r\n`)).toBe(key);
+  });
+
+  it('takes no key from another table, a comment, a bad checksum or a broken file', () => {
+    const key = 'GBA7U6K6JNTVEATZNJOT66O6P2W6NLUYQI25JOA6MRM2GHTI26THJXAB';
+    expect(signingKeyFromToml(`[DOCUMENTATION]\nSIGNING_KEY = "${key}"\n`)).toBeNull();
+    expect(signingKeyFromToml(`# SIGNING_KEY = "${key}"\n`)).toBeNull();
+    expect(signingKeyFromToml(`SIGNING_KEY = "${key.slice(0, -1)}C"\n`)).toBeNull();
+    expect(signingKeyFromToml(`SIGNING_KEY = "${key}"\nVERSION = \n`)).toBeNull();
   });
 });
 

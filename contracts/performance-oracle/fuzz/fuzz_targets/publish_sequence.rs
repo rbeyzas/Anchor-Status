@@ -4,7 +4,8 @@
 //! names, after every step:
 //!   1. the registry's score is the final card's score of record;
 //!   2. the card changes only when `threshold` distinct authorized reporters
-//!      have submitted the same window, and then to their lower median.
+//!      have submitted the same window, and then to their lower median; a
+//!      later card for that window joins it until a newer window has one.
 //! Every call is also expected to succeed or fail exactly as the model says.
 #![no_main]
 
@@ -94,7 +95,8 @@ fuzz_target!(|input: Input| {
     oracle.set_quorum_config(&QuorumConfig { threshold, max_spread, round_seconds: ROUND });
 
     let mut round: Option<Round> = None;
-    let mut last_final: Option<u64> = None;
+    // The current card's round, which late cards may still join.
+    let mut last_final: Option<Round> = None;
 
     for step in input.steps.iter().take(64) {
         let before = oracle.get_score_card(&id);
@@ -114,7 +116,11 @@ fuzz_target!(|input: Input| {
                 );
 
                 // The model's verdict, in the contract's order of checks.
-                let accepted = if last_final.is_some_and(|f| w <= f) {
+                let late = last_final.as_ref().is_some_and(|f| w == f.window);
+                let accepted = if late {
+                    let done = last_final.as_ref().unwrap();
+                    round.is_none() && done.methodology == methodology && !done.cards.iter().any(|(who, _)| *who == r)
+                } else if last_final.as_ref().is_some_and(|f| w < f.window) {
                     false
                 } else {
                     match &mut round {
@@ -129,13 +135,16 @@ fuzz_target!(|input: Input| {
                     }
                 };
                 assert_eq!(result.is_ok(), accepted, "step {step:?}: contract and model disagree");
-                if accepted {
+                if accepted && late {
+                    let done = last_final.as_mut().unwrap();
+                    done.cards.push((r, score));
+                    finalized = Some(lower_median(done.cards.iter().map(|(_, s)| *s).collect()));
+                } else if accepted {
                     let open = round.as_mut().unwrap();
                     open.cards.push((r, score));
                     if open.cards.len() as u32 >= threshold {
                         finalized = Some(lower_median(open.cards.iter().map(|(_, s)| *s).collect()));
-                        last_final = Some(w);
-                        round = None;
+                        last_final = round.take();
                     }
                 }
             }
@@ -157,7 +166,7 @@ fuzz_target!(|input: Input| {
             Some(median) => {
                 let c = after.as_ref().expect("a finished round leaves a card");
                 assert_eq!(c.score, median, "the final card is not the round's lower median");
-                assert_eq!(c.window_end, last_final.unwrap());
+                assert_eq!(c.window_end, last_final.as_ref().unwrap().window);
             }
             None => assert_eq!(after, before, "the card changed without a quorum: {step:?}"),
         }

@@ -113,6 +113,26 @@ pub enum DataKey {
     ClaimNonce(Symbol),
     /// Who claimed the anchor, with which key, when (persistent).
     Claim(Symbol),
+    /// The anchor's latest MaintenanceWindow (persistent).
+    Maintenance(Symbol),
+}
+
+/// Downtime an anchor's own operator announced. It is the operator's word:
+/// it is shown next to the score and never changes it, and checks during
+/// the window count like any other.
+#[derive(Clone, Debug, PartialEq)]
+#[contracttype]
+pub struct MaintenanceWindow {
+    /// Unix seconds, the first second of the window...
+    pub starts_at: u64,
+    /// ...and the first second after it.
+    pub ends_at: u64,
+    /// SHA-256 of the operator's note about the work, published off-chain.
+    pub note_hash: BytesN<32>,
+    pub announced_at: u64,
+    /// Set by cancel_maintenance. The record stays, so a cancelled window
+    /// can still be seen.
+    pub cancelled: bool,
 }
 
 /// An accepted claim: the anchor's own SIGNING_KEY handed its record to

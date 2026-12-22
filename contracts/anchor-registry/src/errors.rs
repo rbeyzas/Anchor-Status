@@ -43,4 +43,19 @@ pub enum Error {
     /// claim_anchor before a quorum of reporters attested the anchor's
     /// SIGNING_KEY.
     NoSigningKey = 23,
+    /// An operator action on an anchor nobody has claimed.
+    NotClaimed = 24,
+    /// A maintenance window that starts before now.
+    MaintenanceInPast = 25,
+    /// A maintenance window that does not end after it starts.
+    InvalidMaintenanceWindow = 26,
+    /// A maintenance window over MAX_MAINTENANCE_SECONDS.
+    MaintenanceTooLong = 27,
+    /// The anchor's current window has not ended: cancel it first.
+    MaintenancePending = 28,
+    /// cancel_maintenance with no window that is upcoming or running.
+    NoMaintenance = 29,
+    /// A maintenance window starting over MAX_MAINTENANCE_NOTICE_SECONDS from
+    /// now.
+    MaintenanceTooFarAhead = 30,
 }

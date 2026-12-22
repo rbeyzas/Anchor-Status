@@ -15,11 +15,13 @@
     "shadow": "tsx src/scoring/shadow.ts",
     "d3": "tsx src/d3.ts",
     "disputes": "tsx src/disputes.ts",
-    "attest-keys": "tsx src/attest-keys.ts"
+    "attest-keys": "tsx src/attest-keys.ts",
+    "archive-roots": "tsx src/archive-roots.ts"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.0.1",
-    "dotenv": "^16.4.5"
+    "dotenv": "^16.4.5",
+    "smol-toml": "^1.8.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

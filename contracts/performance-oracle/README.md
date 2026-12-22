@@ -14,6 +14,15 @@ measurement: it never slashes or moves anyone's stake.
   `reporter` to submit for exactly one `source_type`. Calling again for the
   same reporter replaces the authorization. At most 7 reporters per source
   type (`TooManyReporters`).
+- `apply_reporter(reporter, source_type, metadata_hash)` — anyone may ask to
+  become a reporter, signed by the key that would report. `metadata_hash` is
+  the SHA-256 of a document describing the setup. It grants nothing: the
+  admin approves with `authorize_reporter`, which needs no application.
+  Applying again replaces the earlier application; a reporter already
+  authorized for that type gets `AlreadyReporter`.
+- `get_applications()` — the applications still waiting, oldest first, at
+  most 20. Past that a new one pushes out the oldest, which can apply again;
+  the `reporter_applied` events keep them all.
 - `revoke_reporter(reporter)` — admin-only; the key can no longer submit.
 - `get_reporters(source_type)` — the authorized reporters, so the set can be
   compared with the keys published in the project's stellar.toml.
@@ -26,8 +35,9 @@ measurement: it never slashes or moves anyone's stake.
   Rejects reports more than 5 minutes in the future or 2 days in the past.
 - `submit_report_with_evidence(..., evidence)` — the same, plus the SHA-256
   of the published evidence document, emitted in `report_submitted`.
-- Both refuse an anchor that AnchorRegistry has deactivated
-  (`AnchorDeactivated`), before anything is written.
+- Both refuse an anchor that AnchorRegistry has deactivated, whether by the
+  admin or because its own operator retired it (`AnchorDeactivated`), before
+  anything is written.
 - With a quorum threshold over 1, a report still counts as an observation
   but moves neither the registry's score nor the risk flag: one key cannot
   change an anchor's standing on its own.
@@ -55,8 +65,14 @@ measurement: it never slashes or moves anyone's stake.
     be in the future.
   - One card per reporter per round (`DuplicateSubmission`).
   - One methodology version per round (`MethodologyMismatch`).
-  - A newer window replaces an unfinished round; an older or already final
-    window is refused (`StaleScoreCard`).
+  - A newer window replaces an unfinished round; an older window is
+    refused (`StaleScoreCard`).
+- A late card still counts. The round is final at `threshold` cards, and a
+  reporter that comes after joins it: the median, the flags, the outliers
+  and the registry's score are worked out again over all its cards, and
+  `quorum_reached` and `score_card_published` are published again. The round
+  closes (`StaleScoreCard`) when a newer window gets its first card, when
+  the card is disputed, whatever comes of the dispute, or after two days.
 - When the reporters' scores are more than `max_spread` apart, the final
   card carries `FLAG_REPORTER_DISAGREEMENT` (bit 16) and a
   `reporter_outlier` event names each reporter further than that from the
@@ -66,6 +82,10 @@ measurement: it never slashes or moves anyone's stake.
 - `get_pending_round(anchor_id)` — the cards waiting in the current round.
 - `get_quorum_info(anchor_id)` — who agreed on the current card: the
   reporters, their scores and inputs hashes, the spread and any outliers.
+- `get_reporter_stats(reporter)` — `rounds_joined`, the final rounds the
+  reporter's cards are part of, and `outliers`, those where it stands
+  further than `max_spread` from the median. A late card updates both for
+  the reporters it affects; nobody is counted twice for a round.
 - `get_quorum_config()` — the settings in force.
 - `get_score_card(anchor_id)` — the latest final card, if any.
 
@@ -123,6 +143,18 @@ A contract cannot read a stellar.toml, so the reporters do it.
   `get_dispute_config()` — admin-only setter; the defaults are 10 XLM and
   7 days.
 
+## Evidence archive roots
+
+- `commit_archive_root(reporter, day, root)` — an authorized reporter puts
+  the Merkle root of one day's evidence documents on-chain, so none of them
+  can be changed afterwards without breaking its proof. `day` counts UTC
+  days since 1 January 1970 (unix seconds / 86400) and must have ended
+  (`ArchiveDayNotOver`). One root per reporter and day, never replaced
+  (`ArchiveRootExists`). A missed day can be committed later; the stored
+  `committed_at` shows when.
+- `get_archive_root(reporter, day)` — the root and when it was committed. It
+  stays after a reporter is revoked.
+
 ## Governance
 
 The same rules as AnchorRegistry, with the same error codes (`#21` is
@@ -140,7 +172,8 @@ The same rules as AnchorRegistry, with the same error codes (`#21` is
 
 ## Events
 
-`initialized`, `reporter_authorized`, `reporter_revoked`,
+`initialized`, `reporter_applied`, `reporter_authorized`,
+`reporter_revoked`, `archive_root_committed`,
 `quorum_config_set`, `report_submitted`, `score_card_submitted` (a card
 joined a round), `quorum_reached` (reporters and spread),
 `reporter_outlier`, `score_card_published` (the final card),

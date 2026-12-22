@@ -12,7 +12,7 @@
 use soroban_sdk::{contractclient, Address, BytesN, Env, Symbol};
 
 use crate::errors::Error;
-use crate::types::{AnchorInfo, AnchorStatus, ClaimInfo};
+use crate::types::{AnchorInfo, AnchorStatus, ClaimInfo, MaintenanceWindow};
 
 #[contractclient(name = "AnchorRegistryClient")]
 pub trait AnchorRegistryInterface {
@@ -27,4 +27,5 @@ pub trait AnchorRegistryInterface {
     fn get_anchor_status(env: Env, anchor_id: Symbol) -> Result<AnchorStatus, Error>;
     fn set_signing_key(env: Env, anchor_id: Symbol, signing_key: BytesN<32>) -> Result<(), Error>;
     fn get_claim(env: Env, anchor_id: Symbol) -> Option<ClaimInfo>;
+    fn get_maintenance(env: Env, anchor_id: Symbol) -> Option<MaintenanceWindow>;
 }

@@ -20,6 +20,7 @@ import {
 import {
   benignCardError,
   loadPublished,
+  parseMinConfidence,
   savePublished,
   selectToPublish,
   windowEndFor,
@@ -74,10 +75,13 @@ export async function runScoring({
   const state = loadPublished(statePath);
   // Uncapped here: a closed or unregistered anchor is never recorded, so it
   // stays first in line every run and must not use up the run's cap.
-  const due = selectToPublish(cards, state, now, everyRound, Infinity);
+  const minConfidence = parseMinConfidence(process.env.MIN_CARD_CONFIDENCE);
+  const due = selectToPublish(cards, state, now, everyRound, Infinity, minConfidence);
+  const heldBack = cards.filter((c) => c.card.confidence < minConfidence).length;
   console.log(
     `[aggregator] score cards: ${cards.length} computed, ${due.length} due for publishing, up to ${MAX_CARDS_PER_RUN} sent` +
-      (q ? ` (quorum ${q.threshold}, ${q.round_seconds ? `${q.round_seconds / 3600} h rounds` : 'no rounds'})` : ''),
+      (q ? ` (quorum ${q.threshold}, ${q.round_seconds ? `${q.round_seconds / 3600} h rounds` : 'no rounds'})` : '') +
+      (minConfidence ? `; ${heldBack} held back under confidence ${minConfidence}` : ''),
   );
 
   let published = 0;

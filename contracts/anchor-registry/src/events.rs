@@ -68,6 +68,17 @@ pub struct AnchorDeactivated {
     pub reason: String,
 }
 
+/// The anchor's own operator took it off the list. `reason_hash` is the
+/// SHA-256 of the operator's statement, published off-chain.
+#[contractevent(topics = ["anchor_retired"])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnchorRetired {
+    #[topic]
+    pub anchor_id: Symbol,
+    pub operator: Address,
+    pub reason_hash: BytesN<32>,
+}
+
 #[contractevent(topics = ["anchor_reactivated"])]
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnchorReactivated {
@@ -154,4 +165,26 @@ pub struct AnchorClaimed {
     pub previous_operator: Address,
     pub operator: Address,
     pub signing_key: BytesN<32>,
+}
+
+#[contractevent(topics = ["maintenance_announced"])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MaintenanceAnnounced {
+    #[topic]
+    pub anchor_id: Symbol,
+    pub operator: Address,
+    pub starts_at: u64,
+    pub ends_at: u64,
+    pub note_hash: BytesN<32>,
+}
+
+#[contractevent(topics = ["maintenance_cancelled"])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MaintenanceCancelled {
+    #[topic]
+    pub anchor_id: Symbol,
+    pub operator: Address,
+    /// The window that was cancelled.
+    pub starts_at: u64,
+    pub ends_at: u64,
 }

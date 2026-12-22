@@ -12,8 +12,8 @@ pub enum Error {
     ReportTimestampTooOld = 6,
     /// A percentage over 100, or a methodology version of 0.
     InvalidScoreCard = 7,
-    /// The card's window does not end after the stored card's: a replay,
-    /// or an older card arriving late.
+    /// A card for a window older than the anchor's current card, or too late
+    /// to join that card's round.
     StaleScoreCard = 8,
     /// The anchor is not registered in AnchorRegistry.
     AnchorNotFound = 9,
@@ -61,4 +61,10 @@ pub enum Error {
     AlreadyVoted = 28,
     /// A negative min_stake, or a cooldown over MAX_UPGRADE_DELAY_SECONDS.
     InvalidDisputeConfig = 29,
+    /// apply_reporter by an address already authorized for that source type.
+    AlreadyReporter = 30,
+    /// commit_archive_root for a UTC day that has not ended yet.
+    ArchiveDayNotOver = 31,
+    /// The reporter already committed a root for that day; it never changes.
+    ArchiveRootExists = 32,
 }

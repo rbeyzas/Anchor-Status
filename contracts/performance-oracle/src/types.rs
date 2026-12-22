@@ -47,6 +47,49 @@ pub enum DataKey {
     DisputeCooldown(Symbol),
     /// DisputeConfig (instance); absent = the defaults.
     DisputeCfg,
+    // External reporters and evidence anchoring (Instaward 2, deliverable 2).
+    /// Every ReporterApplication waiting for the admin (persistent).
+    Applications,
+    /// (reporter, UTC day) -> ArchiveRoot (persistent).
+    ArchiveRoot(Address, u32),
+    /// anchor_id -> the PendingRound behind the current card, kept so a late
+    /// card can still join it (temporary).
+    FinalRound(Symbol),
+    /// reporter address -> ReporterStats (persistent).
+    ReporterStats(Address),
+}
+
+/// How a reporter's cards have fared, over every round that became final.
+#[derive(Clone, Debug, PartialEq)]
+#[contracttype]
+pub struct ReporterStats {
+    /// Final rounds its card is part of, each counted once.
+    pub rounds_joined: u32,
+    /// Those where its score is further than max_spread from the median of
+    /// all the round's cards.
+    pub outliers: u32,
+}
+
+/// Someone asking to become a reporter. Only a request: the admin decides,
+/// with authorize_reporter.
+#[derive(Clone, Debug, PartialEq)]
+#[contracttype]
+pub struct ReporterApplication {
+    pub reporter: Address,
+    pub source_type: SourceType,
+    /// SHA-256 of a document describing the applicant's setup.
+    pub metadata_hash: BytesN<32>,
+    pub applied_at: u64,
+}
+
+/// What one reporter's evidence archive held for one UTC day.
+#[derive(Clone, Debug, PartialEq)]
+#[contracttype]
+pub struct ArchiveRoot {
+    /// Merkle root over the SHA-256 of that day's evidence documents.
+    pub root: BytesN<32>,
+    /// Shows a root that was committed late.
+    pub committed_at: u64,
 }
 
 /// One reporter's reading of an anchor's stellar.toml SIGNING_KEY.
@@ -323,6 +366,7 @@ pub struct ScoreCardSubmittedEvent {
 }
 
 /// Enough reporters agreed: the round's median is now the anchor's card.
+/// Published again, with one reporter more, when a late card joins.
 #[contractevent(topics = ["quorum_reached"])]
 #[derive(Clone, Debug, PartialEq)]
 pub struct QuorumReachedEvent {

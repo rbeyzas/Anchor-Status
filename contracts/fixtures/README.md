@@ -1,8 +1,24 @@
 # Live contract fixtures
 
-The exact code the testnet deployment runs, fetched from the ledger so the
-upgrade test (`contractimport!`) starts from what is really on-chain, not
-from a rebuild of the source.
+The exact code the testnet deployment runs or ran, fetched from the ledger
+so the upgrade tests (`contractimport!`) start from what was really on-chain,
+not from a rebuild of the source.
+
+## On-chain on 21 December 2026
+
+The "before" side of the next upgrade (`tests/upgrade_2026_12.rs`).
+
+| File | Contract | Contract ID | wasm SHA-256 |
+| --- | --- | --- | --- |
+| `anchor_registry_2026_12.wasm` | AnchorRegistry | `CBQGNUIX5ZDQOE6VBDHTF3SSWSCNMYK37ES5CBYUTQAED7NLZOFEE4AB` | `e62e6e25f9121def544cfa6a7b6f11030d2a386c1c280776c0dd8297e165085a` |
+| `performance_oracle_2026_12.wasm` | PerformanceOracle | `CBDDBO5YU3MERDJ7LFA5RIXFORW5HI3NKMK67TG5TPO5QT64M5GUWGWU` | `42a8d3328f2b281f59ef3f0391c2ab5a21ad82ae4d1854f30ee2963226fafa88` |
+
+Fetched 2026-12-21. Building the source as it was that day (Rust 1.98.0,
+stellar-cli 28.0.0) gives the same bytes.
+
+## On-chain on 18 October 2026
+
+The "before" side of the October upgrade (`tests/upgrade.rs`).
 
 | File | Contract | Contract ID | wasm SHA-256 |
 | --- | --- | --- | --- |
@@ -22,5 +38,5 @@ shasum -a 256 contracts/fixtures/<file>.wasm
 stellar ledger entry fetch contract-data --contract <contract id> --instance --network testnet
 ```
 
-Replace these files only after an upgrade has actually gone live; they are
-the "before" side of the next upgrade test.
+After an upgrade has gone live, add the new code as a new file and keep the
+older ones: each upgrade test starts from its own file.

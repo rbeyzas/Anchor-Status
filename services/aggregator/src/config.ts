@@ -27,6 +27,11 @@ export const config = {
     RealMainnet: () => required('REPORTER_MAINNET_SECRET_KEY'),
     RealTestnet: () => required('REPORTER_TESTNET_SECRET_KEY'),
   } as const,
+  /** The reporter secret for a source type, or null when this host has
+   * none: a reporter may run for one source type only (an external
+   * operator measures RealMainnet alone). */
+  optionalReporterSecret: (sourceType: 'RealMainnet' | 'RealTestnet'): string | null =>
+    process.env[sourceType === 'RealMainnet' ? 'REPORTER_MAINNET_SECRET_KEY' : 'REPORTER_TESTNET_SECRET_KEY'] || null,
 
   passiveMonitorProfilesPath: path.resolve(
     repoRoot,

@@ -15,7 +15,7 @@ mod test;
 pub use errors::Error;
 #[cfg(not(feature = "contract"))]
 pub use client::AnchorRegistryClient;
-pub use types::{AnchorInfo, AnchorState, AnchorStatus, ClaimInfo, ClaimMessage, SourceType};
+pub use types::{AnchorInfo, AnchorState, AnchorStatus, ClaimInfo, ClaimMessage, MaintenanceWindow, SourceType};
 
 use soroban_sdk::{contract, contractimpl, token, xdr::ToXdr, Address, Bytes, BytesN, Env, String, Symbol, Vec};
 use types::{AnchorState as State, DataKey, WithdrawalRequest};
@@ -35,6 +35,16 @@ pub const MAX_UPGRADE_DELAY_SECONDS: u64 = 60 * 60 * 24 * 30;
 
 /// The longest deactivation reason accepted, in bytes.
 pub const MAX_REASON_BYTES: u32 = 256;
+
+/// The status reason of an anchor its own operator retired.
+pub const RETIRED_REASON: &str = "Retired by its operator";
+
+/// The longest maintenance window an operator can announce. 72 hours.
+pub const MAX_MAINTENANCE_SECONDS: u64 = 60 * 60 * 72;
+
+/// How far ahead a window can start. 60 days, so its record (kept for 90
+/// days from the announcement) always outlives the window itself.
+pub const MAX_MAINTENANCE_NOTICE_SECONDS: u64 = 60 * 60 * 24 * 60;
 
 // Storage TTLs, in ledgers (~5s each). Soroban archives any entry whose TTL
 // runs out; an archived anchor record makes every read fail until someone
@@ -91,6 +101,45 @@ fn is_deactivated(env: &Env, anchor_id: &Symbol) -> bool {
         .persistent()
         .get::<_, AnchorStatus>(&DataKey::Status(anchor_id.clone()))
         .is_some_and(|s| s.state == State::Deactivated)
+}
+
+/// Marks an anchor as no longer measured, once.
+#[cfg(feature = "contract")]
+fn deactivate(env: &Env, anchor_id: &Symbol, reason: String) -> Result<(), Error> {
+    if is_deactivated(env, anchor_id) {
+        return Err(Error::AnchorDeactivated);
+    }
+    let key = DataKey::Status(anchor_id.clone());
+    env.storage()
+        .persistent()
+        .set(&key, &AnchorStatus { state: State::Deactivated, reason, since: env.ledger().timestamp() });
+    bump_persistent(env, &key);
+    bump_instance(env);
+    Ok(())
+}
+
+/// The operator the anchor's own SIGNING_KEY named, who must have signed.
+/// Read from the claim, not from the record's `operator`: on an anchor
+/// nobody claimed, that is only whoever registered it.
+#[cfg(feature = "contract")]
+fn require_claimed_operator(env: &Env, anchor_id: &Symbol) -> Result<Address, Error> {
+    require_anchor(env, anchor_id)?;
+    let claim: ClaimInfo = env
+        .storage()
+        .persistent()
+        .get(&DataKey::Claim(anchor_id.clone()))
+        .ok_or(Error::NotClaimed)?;
+    claim.operator.require_auth();
+    Ok(claim.operator)
+}
+
+/// The anchor's window, if it is upcoming or running.
+#[cfg(feature = "contract")]
+fn open_maintenance(env: &Env, anchor_id: &Symbol) -> Option<MaintenanceWindow> {
+    env.storage()
+        .persistent()
+        .get::<_, MaintenanceWindow>(&DataKey::Maintenance(anchor_id.clone()))
+        .filter(|w| !w.cancelled && env.ledger().timestamp() < w.ends_at)
 }
 
 /// The upgrade delay in effect: a pending shortening counts once its time
@@ -566,22 +615,28 @@ impl AnchorRegistry {
     pub fn deactivate_anchor(env: Env, anchor_id: Symbol, reason: String) -> Result<(), Error> {
         require_admin(&env)?;
         require_anchor(&env, &anchor_id)?;
-        if is_deactivated(&env, &anchor_id) {
-            return Err(Error::AnchorDeactivated);
-        }
         if reason.len() > MAX_REASON_BYTES {
             return Err(Error::ReasonTooLong);
         }
-        let status = AnchorStatus { state: State::Deactivated, reason, since: env.ledger().timestamp() };
-        let key = DataKey::Status(anchor_id.clone());
-        env.storage().persistent().set(&key, &status);
-        bump_persistent(&env, &key);
-        bump_instance(&env);
-        events::AnchorDeactivated { anchor_id, reason: status.reason }.publish(&env);
+        deactivate(&env, &anchor_id, reason.clone())?;
+        events::AnchorDeactivated { anchor_id, reason }.publish(&env);
         Ok(())
     }
 
-    /// Admin-only: undoes deactivate_anchor.
+    /// Claimed operator only: takes its own anchor off the list. The same
+    /// status as deactivate_anchor, so the oracle refuses new reports and
+    /// cards for it; the record and its history stay, and its stake can
+    /// still be withdrawn. `reason_hash` is the SHA-256 of the operator's
+    /// statement, published off-chain. The operator cannot undo it: only
+    /// the admin can, with reactivate_anchor.
+    pub fn retire_anchor(env: Env, anchor_id: Symbol, reason_hash: BytesN<32>) -> Result<(), Error> {
+        let operator = require_claimed_operator(&env, &anchor_id)?;
+        deactivate(&env, &anchor_id, String::from_str(&env, RETIRED_REASON))?;
+        events::AnchorRetired { anchor_id, operator, reason_hash }.publish(&env);
+        Ok(())
+    }
+
+    /// Admin-only: undoes deactivate_anchor or retire_anchor.
     pub fn reactivate_anchor(env: Env, anchor_id: Symbol) -> Result<(), Error> {
         require_admin(&env)?;
         require_anchor(&env, &anchor_id)?;
@@ -638,6 +693,7 @@ impl AnchorRegistry {
         // again if it is registered anew.
         env.storage().persistent().remove(&DataKey::SigningKey(anchor_id.clone()));
         env.storage().persistent().remove(&DataKey::Claim(anchor_id.clone()));
+        env.storage().persistent().remove(&DataKey::Maintenance(anchor_id.clone()));
         env.storage().instance().set(&DataKey::AnchorCount, &last);
         bump_instance(&env);
         events::AnchorRemoved { anchor_id }.publish(&env);
@@ -739,6 +795,73 @@ impl AnchorRegistry {
     /// SIGNING_KEY named.
     pub fn get_claim(env: Env, anchor_id: Symbol) -> Option<ClaimInfo> {
         env.storage().persistent().get(&DataKey::Claim(anchor_id))
+    }
+
+    /// Claimed operator only: announces planned downtime, from `starts_at`
+    /// up to `ends_at` (unix seconds), at most MAX_MAINTENANCE_SECONDS long
+    /// and starting neither in the past nor more than
+    /// MAX_MAINTENANCE_NOTICE_SECONDS from now. An anchor has one window at a time; to change
+    /// one that has not ended, cancel it and announce again. The window
+    /// never changes a score: checks during it count as usual.
+    pub fn announce_maintenance(
+        env: Env,
+        anchor_id: Symbol,
+        starts_at: u64,
+        ends_at: u64,
+        note_hash: BytesN<32>,
+    ) -> Result<(), Error> {
+        let operator = require_claimed_operator(&env, &anchor_id)?;
+        if is_deactivated(&env, &anchor_id) {
+            return Err(Error::AnchorDeactivated);
+        }
+        let now = env.ledger().timestamp();
+        if starts_at < now {
+            return Err(Error::MaintenanceInPast);
+        }
+        if starts_at - now > MAX_MAINTENANCE_NOTICE_SECONDS {
+            return Err(Error::MaintenanceTooFarAhead);
+        }
+        if ends_at <= starts_at {
+            return Err(Error::InvalidMaintenanceWindow);
+        }
+        if ends_at - starts_at > MAX_MAINTENANCE_SECONDS {
+            return Err(Error::MaintenanceTooLong);
+        }
+        if open_maintenance(&env, &anchor_id).is_some() {
+            return Err(Error::MaintenancePending);
+        }
+        let key = DataKey::Maintenance(anchor_id.clone());
+        env.storage().persistent().set(
+            &key,
+            &MaintenanceWindow { starts_at, ends_at, note_hash: note_hash.clone(), announced_at: now, cancelled: false },
+        );
+        bump_persistent(&env, &key);
+        bump_persistent(&env, &DataKey::Claim(anchor_id.clone()));
+        bump_instance(&env);
+        events::MaintenanceAnnounced { anchor_id, operator, starts_at, ends_at, note_hash }.publish(&env);
+        Ok(())
+    }
+
+    /// Claimed operator only: calls off the window that is upcoming, or
+    /// ends the one that is running. The record stays, marked cancelled.
+    /// Works on a deactivated anchor too, so no window is left standing.
+    pub fn cancel_maintenance(env: Env, anchor_id: Symbol) -> Result<(), Error> {
+        let operator = require_claimed_operator(&env, &anchor_id)?;
+        let mut window = open_maintenance(&env, &anchor_id).ok_or(Error::NoMaintenance)?;
+        window.cancelled = true;
+        let key = DataKey::Maintenance(anchor_id.clone());
+        env.storage().persistent().set(&key, &window);
+        bump_persistent(&env, &key);
+        bump_instance(&env);
+        events::MaintenanceCancelled { anchor_id, operator, starts_at: window.starts_at, ends_at: window.ends_at }
+            .publish(&env);
+        Ok(())
+    }
+
+    /// The anchor's latest window: upcoming, running, past or cancelled.
+    /// It is in force when `!cancelled && starts_at <= now < ends_at`.
+    pub fn get_maintenance(env: Env, anchor_id: Symbol) -> Option<MaintenanceWindow> {
+        env.storage().persistent().get(&DataKey::Maintenance(anchor_id))
     }
 
     pub fn get_anchor_info(env: Env, anchor_id: Symbol) -> Result<AnchorInfo, Error> {

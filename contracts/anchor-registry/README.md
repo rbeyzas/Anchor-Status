@@ -45,6 +45,11 @@ not enforced.
   list position and history stay, `update_score` and `stake` refuse it,
   and PerformanceOracle takes no report or card for it. `reason` (at most
   256 bytes) is what the dashboard shows. Withdrawing stake stays open.
+- `retire_anchor(anchor_id, reason_hash)` — the claimed operator takes its
+  own anchor off the list. The same status as `deactivate_anchor`, with the
+  reason "Retired by its operator". `reason_hash` is the SHA-256 of the
+  operator's statement, published off-chain; it is in the event. Only the
+  admin can undo it. Fails with `NotClaimed` on an unclaimed anchor.
 - `remove_anchor(anchor_id)` — admin-only, for wrong registrations: only a
   deactivated anchor with zero stake and no pending withdrawal. The last
   anchor in the index moves into its position.
@@ -69,6 +74,21 @@ not enforced.
     pending withdrawal, which the current operator must take out first.
   - `get_claim(anchor_id)` — the operator the anchor's key named, the key
     and when. PerformanceOracle lets only this operator open a dispute.
+- Maintenance windows. Only the operator that claimed the anchor (the one
+  `get_claim` returns) can use these; on an unclaimed anchor they fail with
+  `NotClaimed`:
+  - `announce_maintenance(anchor_id, starts_at, ends_at, note_hash)` —
+    planned downtime in unix seconds, at most 72 hours long, starting
+    neither in the past nor more than 60 days ahead. `note_hash` is the SHA-256 of the operator's note, published
+    off-chain. One window at a time: while one is upcoming or running a new
+    one fails with `MaintenancePending`. Refused for a deactivated anchor.
+  - `cancel_maintenance(anchor_id)` — calls off an upcoming window or ends a
+    running one. The record stays, marked `cancelled`.
+  - `get_maintenance(anchor_id)` — the latest window, whatever its state. It
+    is in force when `!cancelled && starts_at <= now < ends_at`.
+
+  An announcement is the operator's word and never changes a score: checks
+  during the window count like any other.
 - Admin handover in two steps: `propose_admin(new_admin)` (admin), then
   `accept_admin()` signed by the proposed address. Until it accepts nothing
   changes, so a mistyped address cannot take the contract. `get_admin()`.
@@ -90,8 +110,11 @@ Every state change publishes one event (`src/events.rs`), so all of it can
 be followed from the ledger. Events about one anchor carry its id as the
 second topic: `anchor_registered`, `stake_added`, `withdrawal_requested`,
 `stake_withdrawn`, `score_updated`, `anchor_deactivated` (with the reason),
+`anchor_retired` (with the operator and the reason hash),
 `anchor_reactivated`, `anchor_removed`, `signing_key_attested`,
-`anchor_claimed` (with the previous and the new operator). The rest:
+`anchor_claimed` (with the previous and the new operator),
+`maintenance_announced` and `maintenance_cancelled` (with the operator and
+the window). The rest:
 `initialized`,
 `index_migrated` (copied of total), `index_finalized`, `admin_proposed`,
 `admin_changed`, `upgrade_delay_set` (with when it applies),

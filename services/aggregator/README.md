@@ -53,6 +53,25 @@ Paths (all env-overridable): `MAINNET_PROBE_RESULTS_DIR`,
 `score-cards.json` beside the dedup state; `score-summary.json`, beside the
 status file, is the public summary the dashboard reads.
 
+`MIN_CARD_CONFIDENCE` (0-100, unset = every card) holds back this reporter's
+cards under that confidence. A reporter that has just started measuring sets
+it to 60: with little history its scores sit near 50 and would read as a
+disagreement with the others. It changes which cards are sent, never a card.
+
+`npm run archive-roots` (every round, from `scripts/collect.sh`) writes, for
+each finished UTC day of the last `ARCHIVE_ROOT_LOOKBACK_DAYS` (default 7),
+the day's manifest `EVIDENCE_DIR/days/<day>.json` and commits its Merkle
+root with `PerformanceOracle.commit_archive_root`, signed by the RealMainnet
+reporter key (or the RealTestnet one on a host that has only that). The
+leaves are the SHA-256 names of the documents first written that day,
+sorted; a leaf node is SHA-256(0x00 || leaf), a node SHA-256(0x01 || left ||
+right), the last node of an odd level moves up unchanged, and an empty day's
+root is SHA-256 of nothing (`src/archive.ts`). A manifest is written once and
+never rebuilt. A secondary commits only with `SECONDARY_PUBLISH=true`.
+`npm run verify-score -- --archive <sha256>` proves a document against the
+on-chain root of its day. A host may hold one reporter key only:
+`attest-keys` and `disputes` then act for that source type alone.
+
 The passive-monitor payment profiles are not submitted as reports by
 default (`AGGREGATOR_SUBMIT_PASSIVE_MONITOR`): they encoded volume as a
 latency, and volume is not reliability.

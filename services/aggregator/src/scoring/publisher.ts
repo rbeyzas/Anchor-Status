@@ -55,6 +55,15 @@ export function sameCard(a: ScoreCard, b: ScoreCard): boolean {
   return JSON.stringify(restA) === JSON.stringify(restB);
 }
 
+/** MIN_CARD_CONFIDENCE: 0-100, 0 (send every card) when unset. Anything else
+ * is an error: read as 0, a typo would send the very cards it should hold. */
+export function parseMinConfidence(value: string | undefined): number {
+  if (value === undefined || value.trim() === '') return 0;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0 || n > 100) throw new Error(`MIN_CARD_CONFIDENCE must be a whole number from 0 to 100, not "${value}"`);
+  return n;
+}
+
 export interface Candidate {
   anchorId: string;
   card: ScoreCard;
@@ -80,6 +89,10 @@ export function windowEndFor(now: number, roundSeconds: number): number {
  * whatever changed: a round is final only when enough reporters submit it.
  * Anchors waiting longest go first, and no more than MAX_CARDS_PER_RUN, so
  * a first run over a hundred anchors spreads over a few rounds.
+ *
+ * A card under `minConfidence` is held back: a reporter that started days
+ * ago has too little history, its scores sit near 50, and every round it
+ * joined would read as a disagreement. The card itself is not touched.
  */
 export function selectToPublish(
   candidates: Candidate[],
@@ -87,8 +100,10 @@ export function selectToPublish(
   now: number,
   everyRound = false,
   limit = MAX_CARDS_PER_RUN,
+  minConfidence = 0,
 ): Candidate[] {
   const due = candidates.filter(({ anchorId, card }) => {
+    if (card.confidence < minConfidence) return false;
     const last = published[anchorId];
     if (!last) return true;
     if (card.window_end <= last.card.window_end) return false;

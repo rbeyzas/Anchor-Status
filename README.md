@@ -206,6 +206,7 @@ The root `.env` is shared by every service (each one also merges its own local `
 | `DEPLOYER_SECRET_KEY` / `DEPLOYER_PUBLIC_KEY` | The account that deploys contracts and registers/stakes anchors |
 | `REPORTER_MAINNET_SECRET_KEY` / `REPORTER_TESTNET_SECRET_KEY` | This server's reporter keys, one per source type. Each reporter server generates its own and keeps them on that host |
 | `COLLECTOR_ROLE`, `SECONDARY_PUBLISH`, `AGGREGATOR_CARDS_ONLY` | Set on the second reporter server only: `secondary` takes the anchor list from the chain instead of discovering and registering; it publishes cards once `SECONDARY_PUBLISH=true`, and with `AGGREGATOR_CARDS_ONLY=true` sends no single reports |
+| `MIN_CARD_CONFIDENCE` | Optional, for a new reporter server: its cards under this confidence (0-100) are not sent. Unset sends every card |
 | `ANCHOR_REGISTRY_CONTRACT_ID` / `PERFORMANCE_ORACLE_CONTRACT_ID` | Filled in automatically by the deploy script |
 | `NEXT_PUBLIC_*` | Same values, re-exposed for the browser-side dashboard |
 | `SOROBAN_RPC_FALLBACK_URL` | Optional. A second RPC (we use Alchemy, whose URL carries the API key) used when the public one fails, and by the archive's backfill/verify. Server-side only: never give it a `NEXT_PUBLIC_` prefix, never commit it |

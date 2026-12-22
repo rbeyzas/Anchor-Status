@@ -58,10 +58,15 @@ async function main() {
   const registryId = config.anchorRegistryContractId();
   const oracleId = config.performanceOracleContractId();
   const server = new rpc.Server(config.rpcUrl, { allowHttp: config.rpcUrl.startsWith('http://') });
-  const reporters = Object.fromEntries(
-    // A dry run needs no keys: it only reports what is due.
-    (['RealMainnet', 'RealTestnet'] as const).map((t) => [t, dry ? Keypair.random() : Keypair.fromSecret(config.reporterSecretKeys[t]())]),
-  ) as Record<SourceType, Keypair>;
+  // A dry run needs no keys: it only reports what is due. A host with the
+  // key of one source type only attests that type's anchors.
+  const reporters: Partial<Record<SourceType, Keypair>> = {};
+  for (const t of ['RealMainnet', 'RealTestnet'] as const) {
+    const secret = config.optionalReporterSecret(t);
+    if (dry) reporters[t] = Keypair.random();
+    else if (secret) reporters[t] = Keypair.fromSecret(secret);
+  }
+  if (!Object.keys(reporters).length) throw new Error('no reporter key: set REPORTER_MAINNET_SECRET_KEY or REPORTER_TESTNET_SECRET_KEY');
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const registry: any = await contract.Client.from({ contractId: registryId, networkPassphrase: config.networkPassphrase, rpcUrl: config.rpcUrl });
@@ -81,7 +86,7 @@ async function main() {
       const mine = ((pending.get(id) as { reporter: string; signing_key: Uint8Array }[] | undefined) ?? []).find((a) => String(a.reporter) === reporter?.publicKey());
       return { id, domain: String(info.domain), reporter, onChain: gKey(keys.get(id)), pendingMine: gKey(mine?.signing_key) };
     })
-    .filter((a) => a.reporter);
+    .filter((a): a is typeof a & { reporter: Keypair } => !!a.reporter);
 
   const tomls = await pool(anchors, 8, (a) => tomlKey(a.domain));
   const due = anchors.map((a, i) => ({ ...a, toml: tomls[i] })).filter((a) => needsAttest(a.toml, a.onChain, a.pendingMine));

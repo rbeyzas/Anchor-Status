@@ -13,6 +13,7 @@
 // Read-only, anyone:
 //   npm run d3 -- show <anchor_id>
 import { contract, Keypair, StrKey } from '@stellar/stellar-sdk';
+import { parse as parseToml } from 'smol-toml';
 import { config } from './config.js';
 
 type SourceType = 'RealMainnet' | 'RealTestnet';
@@ -44,9 +45,19 @@ async function anchorInfo(anchorId: string): Promise<{ domain: string; source_ty
   return { ...info, source_type: t };
 }
 
-/** The SIGNING_KEY an anchor publishes in its stellar.toml, read directly. */
+/** The top-level SIGNING_KEY an anchor publishes in its stellar.toml, read
+ * with the same TOML parser as mainnet-probe, so any valid spelling counts
+ * (single quotes, comments). Null when there is none, when it is not a valid
+ * account key, or when the file is not valid TOML. */
 export function signingKeyFromToml(toml: string): string | null {
-  return /^\s*SIGNING_KEY\s*=\s*"(G[A-Z2-7]{55})"/m.exec(toml)?.[1] ?? null;
+  let key: unknown;
+  try {
+    key = parseToml(toml).SIGNING_KEY;
+  } catch {
+    return null;
+  }
+  const trimmed = typeof key === 'string' ? key.trim() : '';
+  return StrKey.isValidEd25519PublicKey(trimmed) ? trimmed : null;
 }
 
 function reporterKey(sourceType: SourceType): Keypair {

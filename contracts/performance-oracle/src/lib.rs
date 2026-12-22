@@ -15,7 +15,10 @@ use anchor_registry::{AnchorInfo, AnchorRegistryClient, AnchorState, PendingDela
 use errors::Error;
 use soroban_sdk::{contract, contractimpl, Address, BytesN, Env, Symbol, Vec};
 pub use quorum::{FLAG_REPORTER_DISAGREEMENT, MAX_REPORTERS};
-pub use types::{Dispute, DisputeConfig, DisputeStatus, QuorumConfig, QuorumInfo, ScoreCard, ScoreCardInput, Verdict};
+pub use types::{
+    ArchiveRoot, Dispute, DisputeConfig, DisputeStatus, QuorumConfig, QuorumInfo, ReporterApplication,
+    ReporterStats, ScoreCard, ScoreCardInput, Verdict,
+};
 use types::{
     AnchorHealth, Attestation, DataKey, DisputeOpenedEvent, DisputeResolvedEvent, DisputeVotedEvent,
     PendingQuorumConfig, PendingRound, QuorumReachedEvent, ReportSubmittedEvent, ReporterOutlierEvent,
@@ -33,6 +36,14 @@ const MAX_REPORT_AGE_SECONDS: u64 = 2 * 24 * 60 * 60;
 /// enough for a mainnet review, short enough that a mistake cannot lock the
 /// contract for good.
 pub const MAX_UPGRADE_DELAY_SECONDS: u64 = 60 * 60 * 24 * 30;
+
+/// Reporter applications kept waiting. Anyone may apply, so the list is
+/// bounded: past this, a new application pushes out the oldest, and a flood
+/// can neither grow the entry nor keep a real applicant out. The
+/// reporter_applied events keep them all.
+pub const MAX_APPLICATIONS: u32 = 20;
+
+const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
 
 /// Set in a verdict's flags while the card is disputed (open or upheld).
 pub const FLAG_DISPUTED: u32 = 1 << 17;
@@ -74,7 +85,7 @@ fn require_admin(env: &Env) -> Result<Address, Error> {
     Ok(admin)
 }
 
-/// How long an unfinished round is kept: two days, far longer than any
+/// How long a round is kept, unfinished or final: two days, far longer than any
 /// round, so a slow reporter is not cut off, short enough to clean up.
 const ROUND_TTL_LEDGERS: u32 = 2 * DAY_IN_LEDGERS;
 
@@ -141,6 +152,100 @@ fn set_reporters(env: &Env, source_type: &SourceType, list: &Vec<Address>) {
     bump_persistent(env, &key);
 }
 
+fn applications(env: &Env) -> Vec<ReporterApplication> {
+    env.storage().persistent().get(&DataKey::Applications).unwrap_or(Vec::new(env))
+}
+
+fn set_applications(env: &Env, list: &Vec<ReporterApplication>) {
+    env.storage().persistent().set(&DataKey::Applications, list);
+    bump_persistent(env, &DataKey::Applications);
+}
+
+/// `list` without `reporter`'s application, if it holds one.
+fn drop_application(list: &mut Vec<ReporterApplication>, reporter: &Address) -> bool {
+    let at = list.iter().position(|a| a.reporter == *reporter);
+    if let Some(i) = at {
+        list.remove(i as u32);
+    }
+    at.is_some()
+}
+
+/// The final round `card` arrives late for, if it may still join it: the
+/// round is the anchor's current card, no newer window has a card yet, and
+/// nobody disputed the card. Reporters vote on exactly the card disputed,
+/// and a decision on it must not be undone, so a dispute closes the round
+/// whatever its status.
+fn late_round(env: &Env, anchor_id: &Symbol, reporter: &Address, card: &ScoreCardInput) -> Result<PendingRound, Error> {
+    let disputed = env
+        .storage()
+        .persistent()
+        .get::<_, Dispute>(&DataKey::Dispute(anchor_id.clone()))
+        .is_some_and(|d| d.window_end == card.window_end);
+    let newer = env.storage().temporary().has(&DataKey::Round(anchor_id.clone()));
+    let round = env
+        .storage()
+        .temporary()
+        .get::<_, PendingRound>(&DataKey::FinalRound(anchor_id.clone()))
+        .filter(|r| r.window_end == card.window_end && !disputed && !newer)
+        .ok_or(Error::StaleScoreCard)?;
+    require_joinable(&round, reporter, card)?;
+    // Reached only when a reporter was replaced since the round was final.
+    if round.submissions.len() >= MAX_REPORTERS {
+        return Err(Error::StaleScoreCard);
+    }
+    Ok(round)
+}
+
+/// One methodology per round, one card per reporter.
+fn require_joinable(round: &PendingRound, reporter: &Address, card: &ScoreCardInput) -> Result<(), Error> {
+    if round.methodology_version != card.methodology_version {
+        return Err(Error::MethodologyMismatch);
+    }
+    if round.submissions.iter().any(|s| s.reporter == *reporter) {
+        return Err(Error::DuplicateSubmission);
+    }
+    Ok(())
+}
+
+fn store_round(env: &Env, key: &DataKey, round: &PendingRound) {
+    env.storage().temporary().set(key, round);
+    env.storage().temporary().extend_ttl(key, ROUND_TTL_LEDGERS, ROUND_TTL_LEDGERS);
+}
+
+fn reporter_stats(env: &Env, reporter: &Address) -> ReporterStats {
+    env.storage()
+        .persistent()
+        .get(&DataKey::ReporterStats(reporter.clone()))
+        .unwrap_or(ReporterStats { rounds_joined: 0, outliers: 0 })
+}
+
+/// Counts a round that became final, or a late card that changed it.
+/// `before` holds the outliers the round had before the late card (none for
+/// a round just final), `joined` the reporters not counted for it yet.
+fn count_round(env: &Env, submissions: &Vec<Submission>, joined: u32, before: &Vec<Address>, after: &Vec<Address>) {
+    let first_new = submissions.len() - joined;
+    for (i, s) in submissions.iter().enumerate() {
+        let new = i as u32 >= first_new;
+        let was = before.contains(&s.reporter);
+        let is = after.contains(&s.reporter);
+        if !new && was == is {
+            continue;
+        }
+        let mut stats = reporter_stats(env, &s.reporter);
+        if new {
+            stats.rounds_joined += 1;
+        }
+        if is && !was {
+            stats.outliers += 1;
+        } else if was && !is {
+            stats.outliers = stats.outliers.saturating_sub(1);
+        }
+        let key = DataKey::ReporterStats(s.reporter);
+        env.storage().persistent().set(&key, &stats);
+        bump_persistent(env, &key);
+    }
+}
+
 /// The upgrade delay in effect: a pending shortening counts once its time
 /// has come.
 fn upgrade_delay(env: &Env) -> u64 {
@@ -170,10 +275,87 @@ impl PerformanceOracle {
         Ok(())
     }
 
+    /// Asks to become a reporter for `source_type`. Open to anyone and
+    /// grants nothing: the admin approves with authorize_reporter, or not.
+    /// `metadata_hash` is the SHA-256 of a document describing the setup.
+    /// Applying again replaces the earlier application.
+    pub fn apply_reporter(
+        env: Env,
+        reporter: Address,
+        source_type: SourceType,
+        metadata_hash: BytesN<32>,
+    ) -> Result<(), Error> {
+        reporter.require_auth();
+        if !env.storage().instance().has(&DataKey::Admin) {
+            return Err(Error::NotInitialized);
+        }
+        let authorized: Option<SourceType> = env.storage().persistent().get(&DataKey::Reporter(reporter.clone()));
+        if authorized == Some(source_type.clone()) {
+            return Err(Error::AlreadyReporter);
+        }
+        let mut list = applications(&env);
+        drop_application(&mut list, &reporter);
+        if list.len() >= MAX_APPLICATIONS {
+            list.pop_front();
+        }
+        list.push_back(ReporterApplication {
+            reporter: reporter.clone(),
+            source_type: source_type.clone(),
+            metadata_hash: metadata_hash.clone(),
+            applied_at: env.ledger().timestamp(),
+        });
+        set_applications(&env, &list);
+        bump_instance(&env);
+        events::ReporterApplied { reporter, source_type, metadata_hash }.publish(&env);
+        Ok(())
+    }
+
+    /// The applications waiting for the admin, oldest first: at most
+    /// MAX_APPLICATIONS. An approved one leaves the list.
+    pub fn get_applications(env: Env) -> Vec<ReporterApplication> {
+        applications(&env)
+    }
+
+    /// An authorized reporter ties its evidence archive for one UTC day to
+    /// the ledger: the Merkle root over that day's evidence documents. After
+    /// this, changing a document breaks its proof. `day` counts UTC days
+    /// since 1 January 1970 (unix seconds / 86400) and must have ended. One
+    /// root per reporter and day, never replaced; a missed day can be
+    /// committed later, and `committed_at` shows it.
+    pub fn commit_archive_root(env: Env, reporter: Address, day: u32, root: BytesN<32>) -> Result<(), Error> {
+        reporter.require_auth();
+        let reporter_key = DataKey::Reporter(reporter.clone());
+        if !env.storage().persistent().has(&reporter_key) {
+            return Err(Error::NotAuthorizedReporter);
+        }
+        bump_persistent(&env, &reporter_key);
+        let now = env.ledger().timestamp();
+        if (u64::from(day) + 1) * SECONDS_PER_DAY > now {
+            return Err(Error::ArchiveDayNotOver);
+        }
+        let key = DataKey::ArchiveRoot(reporter.clone(), day);
+        if env.storage().persistent().has(&key) {
+            return Err(Error::ArchiveRootExists);
+        }
+        env.storage().persistent().set(&key, &ArchiveRoot { root: root.clone(), committed_at: now });
+        bump_persistent(&env, &key);
+        bump_instance(&env);
+        events::ArchiveRootCommitted { reporter, day, root }.publish(&env);
+        Ok(())
+    }
+
+    /// The root `reporter` committed for a UTC day. It stays readable after
+    /// the reporter is revoked.
+    pub fn get_archive_root(env: Env, reporter: Address, day: u32) -> Option<ArchiveRoot> {
+        env.storage().persistent().get(&DataKey::ArchiveRoot(reporter, day))
+    }
+
     /// Admin-only: authorizes `reporter` to submit reports for exactly one
     /// `source_type`. Calling again for the same reporter replaces the
     /// authorization (e.g. to revoke by re-authorizing to a source_type
-    /// the operator doesn't actually control, or to rotate keys).
+    /// the operator doesn't actually control, or to rotate keys). An
+    /// application (`apply_reporter`) is not required; if there is one, it
+    /// is settled.
     pub fn authorize_reporter(
         env: Env,
         reporter: Address,
@@ -202,6 +384,11 @@ impl PerformanceOracle {
         }
         env.storage().persistent().set(&key, &source_type);
         bump_persistent(&env, &key);
+        // Approved: an application, if there was one, is settled.
+        let mut waiting = applications(&env);
+        if drop_application(&mut waiting, &reporter) {
+            set_applications(&env, &waiting);
+        }
         bump_instance(&env);
         events::ReporterAuthorized { reporter, source_type }.publish(&env);
         Ok(())
@@ -260,6 +447,12 @@ impl PerformanceOracle {
 
     pub fn get_reporters(env: Env, source_type: SourceType) -> Vec<Address> {
         reporters_of(&env, &source_type)
+    }
+
+    /// How many final rounds a reporter's cards are part of, and in how many
+    /// of them it stood apart. Zeros for an address that never took part.
+    pub fn get_reporter_stats(env: Env, reporter: Address) -> ReporterStats {
+        reporter_stats(&env, &reporter)
     }
 
     /// The cards collected for the anchor's next card, until enough
@@ -439,6 +632,11 @@ impl PerformanceOracle {
     /// it. Until then nothing about the anchor changes. With the default
     /// threshold of 1 every card is final at once.
     ///
+    /// A reporter that comes after that still counts: its card joins the
+    /// final round and the median is taken again over all of them, until a
+    /// newer window has a card, the card is disputed, or two days pass
+    /// (StaleScoreCard then).
+    ///
     /// Returns the anchor's card score after the call: the new card's once
     /// final, the current card's (or 0) while the round waits.
     pub fn publish_score_card(env: Env, reporter: Address, anchor_id: Symbol, card: ScoreCardInput) -> Result<u32, Error> {
@@ -484,31 +682,29 @@ impl PerformanceOracle {
         }
         let card_key = DataKey::Card(anchor_id.clone());
         let previous: Option<ScoreCard> = env.storage().persistent().get(&card_key);
-        if let Some(previous) = &previous {
-            if card.window_end <= previous.window_end {
-                return Err(Error::StaleScoreCard);
-            }
+        let late = previous.as_ref().is_some_and(|p| p.window_end == card.window_end);
+        if !late && previous.as_ref().is_some_and(|p| p.window_end > card.window_end) {
+            return Err(Error::StaleScoreCard);
         }
 
         // The round for this window: a newer window starts a new round (an
         // unfinished older one is dropped); an older one is stale.
         let round_key = DataKey::Round(anchor_id.clone());
-        let mut round = match env.storage().temporary().get::<_, PendingRound>(&round_key) {
-            Some(r) if r.window_end == card.window_end => {
-                if r.methodology_version != card.methodology_version {
-                    return Err(Error::MethodologyMismatch);
+        let mut round = if late {
+            late_round(&env, &anchor_id, &reporter, &card)?
+        } else {
+            match env.storage().temporary().get::<_, PendingRound>(&round_key) {
+                Some(r) if r.window_end == card.window_end => {
+                    require_joinable(&r, &reporter, &card)?;
+                    r
                 }
-                if r.submissions.iter().any(|s| s.reporter == reporter) {
-                    return Err(Error::DuplicateSubmission);
-                }
-                r
+                Some(r) if r.window_end > card.window_end => return Err(Error::StaleScoreCard),
+                _ => PendingRound {
+                    window_end: card.window_end,
+                    methodology_version: card.methodology_version,
+                    submissions: Vec::new(&env),
+                },
             }
-            Some(r) if r.window_end > card.window_end => return Err(Error::StaleScoreCard),
-            _ => PendingRound {
-                window_end: card.window_end,
-                methodology_version: card.methodology_version,
-                submissions: Vec::new(&env),
-            },
         };
         round.submissions.push_back(Submission { reporter: reporter.clone(), card: card.clone(), submitted_at: now });
         ScoreCardSubmittedEvent {
@@ -522,17 +718,16 @@ impl PerformanceOracle {
         }
         .publish(&env);
 
-        if round.submissions.len() < config.threshold {
-            env.storage().temporary().set(&round_key, &round);
-            env.storage()
-                .temporary()
-                .extend_ttl(&round_key, ROUND_TTL_LEDGERS, ROUND_TTL_LEDGERS);
+        // A late card's round is final already, whatever the threshold is now.
+        if !late && round.submissions.len() < config.threshold {
+            store_round(&env, &round_key, &round);
             bump_instance(&env);
             return Ok(previous.as_ref().map_or(0, |c| c.score));
         }
 
         // Quorum: the median card becomes the anchor's card.
         env.storage().temporary().remove(&round_key);
+        store_round(&env, &DataKey::FinalRound(anchor_id.clone()), &round);
         let combined = quorum::combine(&round.submissions, config.max_spread);
         let final_card = combined.card;
         let stored = ScoreCard {
@@ -560,6 +755,13 @@ impl PerformanceOracle {
             hashes.push_back(s.card.inputs_hash.clone());
         }
         let quorum_key = DataKey::Quorum(anchor_id.clone());
+        let outliers_before = if late {
+            env.storage().persistent().get::<_, QuorumInfo>(&quorum_key).map_or(Vec::new(&env), |q| q.outliers)
+        } else {
+            Vec::new(&env)
+        };
+        let joined = if late { 1 } else { round.submissions.len() };
+        count_round(&env, &round.submissions, joined, &outliers_before, &combined.outliers);
         env.storage().persistent().set(
             &quorum_key,
             &QuorumInfo {
@@ -621,7 +823,8 @@ impl PerformanceOracle {
             spread: combined.spread,
         }
         .publish(&env);
-        for outlier in combined.outliers.iter() {
+        // After a late card, only the reporters it made outliers.
+        for outlier in combined.outliers.iter().filter(|o| !outliers_before.contains(o)) {
             let score = round
                 .submissions
                 .iter()

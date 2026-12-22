@@ -10,6 +10,9 @@ use std::vec::Vec as StdVec;
 
 use crate::quorum::{combine, lower_median, majority_flags, FLAG_REPORTER_DISAGREEMENT, MAX_REPORTERS};
 use crate::types::{ScoreCardInput, Submission};
+use crate::{PerformanceOracle, PerformanceOracleClient, QuorumConfig};
+use anchor_registry::{AnchorRegistry, AnchorRegistryClient, SourceType};
+use soroban_sdk::{testutils::Ledger, String, Symbol};
 
 const CASES: u32 = 10_000;
 
@@ -154,5 +157,60 @@ proptest! {
             (a.score, a.availability, a.speed, a.integrity, a.market, a.confidence, a.flags),
             (b.score, b.availability, b.speed, b.integrity, b.market, b.confidence, b.flags)
         );
+    }
+}
+
+proptest! {
+    // Through the real contracts, so far slower a case than the arithmetic.
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    /// Whatever the threshold and whoever comes late, once every reporter
+    /// has sent its card the round is the one all of them together make,
+    /// and each reporter is counted once.
+    #[test]
+    fn late_cards_end_where_a_full_round_would(
+        scores in prop::collection::vec(0..=100u32, 1..=MAX_REPORTERS as usize),
+        threshold in 1..=MAX_REPORTERS,
+        max_spread in 0..=100u32,
+    ) {
+        let env = Env::new_with_config(EnvTestConfig { capture_snapshot_at_drop: false });
+        env.mock_all_auths();
+        env.ledger().with_mut(|l| l.timestamp = 20_000);
+        let threshold = threshold.min(scores.len() as u32);
+        let admin = Address::generate(&env);
+        let token = env.register_stellar_asset_contract_v2(admin.clone()).address();
+        let registry_id = env.register(AnchorRegistry, ());
+        let oracle_id = env.register(PerformanceOracle, ());
+        let registry = AnchorRegistryClient::new(&env, &registry_id);
+        let oracle = PerformanceOracleClient::new(&env, &oracle_id);
+        registry.init(&admin, &oracle_id, &token);
+        oracle.init(&admin, &registry_id);
+        let id = Symbol::new(&env, "a");
+        let text = String::from_str(&env, "a.example");
+        registry.register_anchor(&Address::generate(&env), &id, &text, &text, &SourceType::RealMainnet);
+        oracle.set_quorum_config(&QuorumConfig { threshold, max_spread, round_seconds: 3_600 });
+
+        let cards: StdVec<Card> = scores
+            .iter()
+            .map(|s| Card { score: *s, availability: 100, speed: 100, integrity: 100, market: None, confidence: 90, flags: 0 })
+            .collect();
+        let (subs, reporters) = submissions(&env, &cards);
+        for (s, r) in subs.iter().zip(&reporters) {
+            oracle.authorize_reporter(r, &SourceType::RealMainnet);
+            oracle.publish_score_card(r, &id, &s.card);
+        }
+
+        let want = combine(&subs, max_spread);
+        let got = oracle.get_score_card(&id).unwrap();
+        prop_assert_eq!((got.score, got.flags), (want.card.score, want.card.flags));
+        prop_assert_eq!(&got.inputs_hash, &want.card.inputs_hash);
+        prop_assert_eq!(registry.get_anchor_info(&id).score, want.card.score);
+        let info = oracle.get_quorum_info(&id).unwrap();
+        prop_assert_eq!(info.reporters.len(), scores.len() as u32);
+        prop_assert_eq!(&info.outliers, &want.outliers);
+        for r in &reporters {
+            let s = oracle.get_reporter_stats(r);
+            prop_assert_eq!((s.rounds_joined, s.outliers), (1, want.outliers.contains(r) as u32));
+        }
     }
 }

@@ -75,6 +75,13 @@ fi
 log "attest-keys (record each anchor's stellar.toml SIGNING_KEY on-chain)"
 (cd services/aggregator && npm run --silent attest-keys) || log "attest-keys failed"
 
+# The daily archive root: each finished UTC day's evidence documents, as a
+# published manifest (evidence/days/<day>.json) and a Merkle root committed
+# on-chain once per reporter and day. It looks a few days back, so a day
+# missed by a failed round is committed by a later one.
+log "archive-roots (manifest of each finished day, Merkle root on-chain)"
+(cd services/aggregator && npm run --silent archive-roots) || log "archive-roots failed"
+
 # Open disputes: the primary compares both hosts' cards for the panel and
 # tells the admins; each host casts its vote once the admins have decided
 # (a secondary only once it publishes). It decides that itself from .env.

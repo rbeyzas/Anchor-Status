@@ -279,7 +279,9 @@ async function main() {
     const info: any = (await registry.get_anchor_info({ anchor_id: d.anchorId })).result;
     const t = info.unwrap ? info.unwrap() : info;
     const sourceType = (typeof t.source_type === 'string' ? t.source_type : t.source_type.tag) as SourceType;
-    const reporter = Keypair.fromSecret(config.reporterSecretKeys[sourceType]());
+    const secret = config.optionalReporterSecret(sourceType);
+    if (!secret) continue; // this host does not report this source type
+    const reporter = Keypair.fromSecret(secret);
     if (d.voters.includes(reporter.publicKey())) continue;
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
