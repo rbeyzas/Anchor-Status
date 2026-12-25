@@ -64,3 +64,8 @@ npm run fixture    # entries for the wallet's Rust test
   ```bash
   node test/e2e-testnet.mjs <guarded_wallet.wasm> <AnchorGuard ID> <passing anchor> <refused anchor>
   ```
+
+- `test/maintenance-testnet.mjs` does the same for an anchor with an
+  announced maintenance window: a payment before it passes, one prepared
+  before it and sent while it runs fails with `#3 Maintenance`.
+  `scripts/rehearse-december.sh` runs it when given the wallet's wasm.

@@ -79,8 +79,11 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   );
 }
 
-export const INPUT =
-  'as-mono h-9 w-full min-w-0 rounded-as-sm border border-as-border-control bg-as-surface-2 px-3 text-sm text-as-ink placeholder:text-as-ink-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-as-pulse';
+/** A text control without a height: a textarea adds its own (h-9 would win
+ * over it). */
+export const FIELD_BOX =
+  'w-full min-w-0 rounded-as-sm border border-as-border-control bg-as-surface-2 px-3 text-sm text-as-ink placeholder:text-as-ink-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-as-pulse';
+export const INPUT = `as-mono h-9 ${FIELD_BOX}`;
 
 /** 604800 → "7 days", 21600 → "6 hours", 90 → "90 seconds". */
 export function humanDuration(seconds: number): string {

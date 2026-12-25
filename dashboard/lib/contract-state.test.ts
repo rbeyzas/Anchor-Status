@@ -8,10 +8,12 @@ import {
   decodeDispute,
   decodeHealth,
   decodeLifecycle,
+  decodeMaintenance,
   decodeQuorum,
   decodeRound,
   healthKey,
   keyId,
+  maintenanceKey,
   readQuorumThreshold,
   readRegistryIndex,
   roundKey,
@@ -53,6 +55,38 @@ describe('ledger keys', () => {
     expect(keyId(healthKey(ORACLE, 'moneygram'))).toBe(
       'AAAABgAAAAFGMLu4pthIjT9ZQdii5XRt06NtUxXvzN2b3dhP3GdNSwAAABAAAAABAAAAAgAAAA8AAAAGSGVhbHRoAAAAAAAPAAAACW1vbmV5Z3JhbQAAAAAAAAE=',
     );
+  });
+});
+
+describe('maintenance window', () => {
+  it('asks for the key the registry stores it under', () => {
+    // The key the testnet RPC returned for a window announced on a rehearsal registry.
+    expect(keyId(maintenanceKey('CCT2C6XTW75ZCHX5H4MKJGEONLOIRMQ6UB2PBHQF23UZPTHKOYSNLMPY', 'dec_a'))).toBe(
+      'AAAABgAAAAGnoXrzt/uRHv0/GKSYjmrciLIeoHTwngXW6ZfM6nYk1QAAABAAAAABAAAAAgAAAA8AAAALTWFpbnRlbmFuY2UAAAAADwAAAAVkZWNfYQAAAAAAAAE=',
+    );
+  });
+
+  it('reads an announced and a cancelled window', () => {
+    const window = (cancelled: boolean) =>
+      dataEntry(
+        REGISTRY,
+        xdr.ScVal.scvVec([sym('Maintenance'), sym('ref1')]),
+        struct({
+          starts_at: u64(1798891200),
+          ends_at: u64(1799064000),
+          note_hash: xdr.ScVal.scvBytes(Buffer.alloc(32, 0xcd)),
+          announced_at: u64(1798700000),
+          cancelled: xdr.ScVal.scvBool(cancelled),
+        }),
+      );
+    expect(decodeMaintenance(window(false))).toEqual({
+      startsAt: '2027-01-02T12:00:00.000Z',
+      endsAt: '2027-01-04T12:00:00.000Z',
+      announcedAt: '2026-12-31T06:53:20.000Z',
+      noteHash: 'cd'.repeat(32),
+      cancelled: false,
+    });
+    expect(decodeMaintenance(window(true)).cancelled).toBe(true);
   });
 });
 

@@ -5,11 +5,13 @@ import { Lightning, TrendDown, TrendUp, Vault, WarningCircle } from '@phosphor-i
 import { formatShortDate, formatStakeXlm } from '@/lib/format';
 import { hasRecentSignificantDrop } from '@/lib/analysis';
 import { RISK_LABEL } from '@/lib/health';
+import { listedMaintenance } from '@/lib/maintenance';
 import { CONFIDENCE_TO_SHOW } from '@/lib/scorecard';
 import { currentDispute, DISPUTE_LABEL, hasEnoughData, headlineScore, LISTING_LABEL } from '@/lib/status-labels';
 import type { AnchorViewModel } from '@/lib/types';
 import { scoreTier } from '@/lib/types';
 import { ConfidenceChip, FlagChips, PillarDots } from './ScoreCardParts';
+import { MaintenanceChip, VerifiedOperatorChip } from './OperatorChips';
 import { ScoreValue } from './ScoreValue';
 import { Sparkline } from './Sparkline';
 import { SourceBadge } from './SourceBadge';
@@ -42,6 +44,7 @@ export function AnchorCard({
   const status = anchor.status;
   const dispute = currentDispute(anchor);
   const pending = anchor.pendingRound;
+  const maintenance = retired ? undefined : listedMaintenance(anchor.maintenance);
 
   return (
     <motion.button
@@ -72,7 +75,15 @@ export function AnchorCard({
 
       <div className="as-card__main">
         <span className="as-card__name">{anchor.name}</span>
-        <SourceBadge sourceType={anchor.sourceType} />
+        {anchor.claim ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <SourceBadge sourceType={anchor.sourceType} />
+            <VerifiedOperatorChip />
+          </div>
+        ) : (
+          <SourceBadge sourceType={anchor.sourceType} />
+        )}
+        {maintenance && <MaintenanceChip maintenance={maintenance} />}
         {retired && (
           <span className="text-xs text-as-ink-faint">Not measured since {formatShortDate(retired.since)}</span>
         )}

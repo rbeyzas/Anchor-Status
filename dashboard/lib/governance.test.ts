@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeOracleGovernance, describeEvent } from './governance';
+import { decodeOracleGovernance, describeEvent, GOVERNANCE_TOPICS, wasmHasFunctions } from './governance';
 import { nativeToScVal, xdr } from '@stellar/stellar-sdk';
 
 const ORACLE = 'CBDDBO5YU3MERDJ7LFA5RIXFORW5HI3NKMK67TG5TPO5QT64M5GUWGWU';
@@ -25,6 +25,19 @@ describe('oracle governance', () => {
     expect(g.pendingUpgrade).toEqual({ wasmHash: 'ab'.repeat(32), executableAt: '2026-10-21T13:16:07.000Z' });
     expect(g.quorum).toEqual({ threshold: 2, maxSpread: 15, roundSeconds: 21600 });
     expect(g.dispute).toEqual({ minStakeXlm: 20, cooldownSeconds: 60 });
+  });
+});
+
+describe('what the registry code offers', () => {
+  it('finds functions by name in the wasm', () => {
+    const wasm = Buffer.concat([Buffer.from([0, 0x61, 0x73, 0x6d]), Buffer.from('..announce_maintenance..retire_anchor..')]);
+    expect(wasmHasFunctions(wasm, ['announce_maintenance', 'retire_anchor'])).toBe(true);
+    expect(wasmHasFunctions(wasm, ['announce_maintenance', 'cancel_maintenance'])).toBe(false);
+  });
+
+  it('asks for no more topics than one getEvents call takes', () => {
+    // At most 5 filters of 5 topic patterns.
+    expect(GOVERNANCE_TOPICS.length).toBeLessThanOrEqual(25);
   });
 });
 

@@ -143,5 +143,4 @@ export async function evidenceHash(text: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export const explorerTx = (hash: string) => `https://stellar.expert/explorer/${MAINNET ? 'public' : 'testnet'}/tx/${hash}`;
-export const explorerAccount = (address: string) => `https://stellar.expert/explorer/${MAINNET ? 'public' : 'testnet'}/account/${address}`;
+export { explorerAccount, explorerTx } from './explorer';

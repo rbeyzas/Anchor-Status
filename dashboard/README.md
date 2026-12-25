@@ -24,6 +24,19 @@ transactions, and each one is signed in the visitor's own wallet.
   view, with the votes, the reason code and the evidence hash. An upheld
   dispute shows the score as withheld, never as a number. An anchor the
   admin deactivated on-chain is greyed out with its reason.
+- **Operators.** A claimed anchor shows "Verified operator": its own
+  SIGNING_KEY named the account that runs the record. A maintenance window
+  the operator announced (`get_maintenance`) is on the list until its
+  announced end, also when it was cancelled, and the detail view keeps the
+  latest one. It is notice only: no score, badge or risk colour changes
+  with it (`lib/maintenance.ts`).
+- **`/panel`.** Claim, stake, disputes and the admins' queue, plus announcing
+  maintenance and retiring an anchor. Those two appear only when the
+  registry's on-chain wasm has the functions (`operatorActions` in
+  `lib/governance.ts`), so the page can go live before the contract is
+  upgraded. The operator guide is readable without a wallet. Contract errors
+  are shown in words (`lib/contract-errors.ts`; its test compares the codes
+  with the contracts' source).
 - **Visual direction**: a dark-first "console" (the Mona design
   system): flat `surface-0` ground, `as-panel` cards with a 1px ring,
   one accent (`signal` green) for live readings and primary actions,

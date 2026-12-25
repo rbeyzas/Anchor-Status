@@ -33,6 +33,7 @@ export default async function PanelPage() {
     stake: a.stake,
     ...(a.claim ? { claim: a.claim } : {}),
     ...(a.withdrawal ? { withdrawal: a.withdrawal } : {}),
+    ...(a.maintenance ? { maintenance: a.maintenance } : {}),
     ...(a.card ? { cardWindowEnd: a.card.windowEnd, cardScore: a.card.score } : {}),
     ...(a.dispute ? { dispute: a.dispute } : {}),
     ...(a.deactivated ? { deactivated: a.deactivated } : {}),

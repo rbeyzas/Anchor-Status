@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { StatusChip } from '@/components/StatusChip';
+import { type ContractName, explainFailure } from '@/lib/contract-errors';
 import type { DisputesData } from '@/lib/disputes';
 import { xlmToStroops } from '@/lib/format';
 import type { GovernanceData } from '@/lib/governance';
@@ -11,22 +12,22 @@ import { evidenceHash, invoke } from '@/lib/wallet';
 import { carried, cooldownUntil, decisionsFor, disputeSteps } from './dispute-progress';
 import type { PanelAnchor } from './Panel';
 import { disputeGuide, stakeGuide } from './guides';
-import { Check, FormField, Guide, hexToBytes, humanDuration, INPUT, Notice, Stat, Steps, TxLink, When } from './parts';
+import { MaintenanceActions, RetireAction } from './OperatorActions';
+import { Check, FIELD_BOX, FormField, Guide, hexToBytes, humanDuration, INPUT, Notice, Stat, Steps, TxLink, When } from './parts';
 
 /** One action's state: running, its transaction, or why it failed. */
 export function useAction() {
   const router = useRouter();
   const [state, setState] = useState<{ busy?: string; tx?: string; error?: string }>({});
-  async function run(label: string, fn: () => Promise<string>) {
+  /** `contract`: the one `fn` calls, whose error codes a refusal carries. */
+  async function run(label: string, fn: () => Promise<string>, contract: ContractName = 'registry') {
     setState({ busy: label });
     try {
       const tx = await fn();
       setState({ tx });
       router.refresh();
     } catch (err) {
-      // Contract errors arrive as "Error(Contract, #n)" inside a long message.
-      const msg = (err as Error).message ?? String(err);
-      setState({ error: /Error\(Contract, #\d+\)/.exec(msg)?.[0] ?? msg.split('\n')[0].slice(0, 300) });
+      setState({ error: explainFailure(contract, (err as Error).message ?? String(err)) });
     }
   }
   return { state, run };
@@ -61,6 +62,7 @@ function AnchorOperations({
   disputeCooldownSeconds,
   registryId,
   oracleId,
+  operatorActions,
   disputes,
 }: {
   address: string;
@@ -69,6 +71,7 @@ function AnchorOperations({
   disputeCooldownSeconds: number;
   registryId: string;
   oracleId: string;
+  operatorActions: boolean;
   disputes: DisputesData | null;
 }) {
   const { state, run } = useAction();
@@ -254,7 +257,7 @@ function AnchorOperations({
                     reason_code: Number(reason),
                     evidence_hash: hexToBytes(hash),
                   });
-                });
+                }, 'oracle');
               }}
             >
               <FormField
@@ -264,7 +267,7 @@ function AnchorOperations({
               >
                 <textarea
                   id={`${id}-evidence`}
-                  className={`${INPUT.replace('as-mono ', '')} h-36 py-2 leading-relaxed`}
+                  className={`${FIELD_BOX} h-36 py-2 leading-relaxed`}
                   placeholder="Our anchor was up the whole time. Between … and … UTC only one reporter could not reach it: …"
                   maxLength={2000}
                   value={evidence}
@@ -283,6 +286,13 @@ function AnchorOperations({
             </form>
           )}
         </div>
+
+        {operatorActions && (
+          <>
+            <MaintenanceActions address={address} anchor={anchor} registryId={registryId} busy={!!state.busy} run={run} />
+            <RetireAction address={address} anchor={anchor} registryId={registryId} busy={!!state.busy} run={run} />
+          </>
+        )}
       </div>
 
       {(state.busy || state.tx || state.error) && (
@@ -328,6 +338,7 @@ export function OperatorView({
           disputeCooldownSeconds={governance.oracle.dispute.cooldownSeconds}
           registryId={governance.registry.id}
           oracleId={governance.oracle.id}
+          operatorActions={governance.operatorActions}
           disputes={disputes}
         />
       ))}

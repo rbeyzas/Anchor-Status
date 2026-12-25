@@ -29,8 +29,8 @@ Root-level setup / deploy / demo scripts.
 - `rehearse-upgrade.sh`, `rehearse-d3.sh`, `rehearse-multisig.sh`,
   `rehearse-december.sh` — run an upgrade, the claim and dispute flow, the
   multisig handover, or the December 2026 functions (reporter applications,
-  late cards, archive roots, maintenance, retirement, AnchorGuard, with the
-  simulated cost of each) on freshly deployed testnet contracts before
+  late cards, archive roots, maintenance, retirement, AnchorGuard and,
+  given its wasm, the guarded wallet, with the simulated cost of each) on freshly deployed testnet contracts before
   touching the live ones.
 - `watch-peer.mjs` — every 10 minutes: alerts (Telegram) when the other
   server's data goes stale or a step of this server's round fails several

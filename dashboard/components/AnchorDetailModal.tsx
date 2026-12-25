@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { X } from '@phosphor-icons/react';
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { formatChartAxisLabel, formatRelativeTime, formatShortDate, formatStakeXlm } from '@/lib/format';
+import { explorerAccount } from '@/lib/explorer';
 import { describeHealth, RISK_LABEL, TREND_LABEL } from '@/lib/health';
 import { CONFIDENCE_LABEL, confidenceBand, isWithheld } from '@/lib/scorecard';
 import {
@@ -18,7 +19,8 @@ import {
   latestEvidence,
   listingExplanation,
 } from '@/lib/status-labels';
-import type { AnchorViewModel, DisputeView, PendingRoundView, QuorumView } from '@/lib/types';
+import type { AnchorViewModel, ClaimView, DisputeView, MaintenanceView, PendingRoundView, QuorumView } from '@/lib/types';
+import { MaintenanceChip, VerifiedOperatorChip } from './OperatorChips';
 import { PillarRadar } from './PillarRadar';
 import { ConfidenceChip, FlagChips, PillarBars } from './ScoreCardParts';
 import { ScoreValue } from './ScoreValue';
@@ -26,19 +28,15 @@ import { SourceBadge } from './SourceBadge';
 import { StatusChip } from './StatusChip';
 
 const shortKey = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
-const accountUrl = (address: string, sourceType: AnchorViewModel['sourceType']) =>
-  `https://stellar.expert/explorer/${sourceType === 'RealMainnet' ? 'public' : 'testnet'}/account/${address}`;
 
 /** Who published the current card, each reporter's own score, and the
  * round still collecting, if any. */
 function QuorumPanel({
   quorum,
   pending,
-  sourceType,
 }: {
   quorum?: QuorumView;
   pending?: PendingRoundView;
-  sourceType: AnchorViewModel['sourceType'];
 }) {
   const waiting = pending && pending.submitted < pending.threshold ? pending : undefined;
   if (!quorum && !waiting) return null;
@@ -57,7 +55,7 @@ function QuorumPanel({
           {quorum.reporters.map((r) => (
             <li key={r.address} className="flex items-center justify-between gap-2">
               <a
-                href={accountUrl(r.address, sourceType)}
+                href={explorerAccount(r.address)}
                 target="_blank"
                 rel="noreferrer"
                 className="as-mono text-as-ink-muted underline decoration-as-hairline"
@@ -108,6 +106,46 @@ function DisputePanel({ dispute, current }: { dispute: DisputeView; current: boo
           {dispute.evidenceHash.slice(0, 12)}…
         </span>
       </p>
+    </div>
+  );
+}
+
+/** Who runs the anchor, proven by its own key, and the maintenance they last
+ * announced. */
+function OperatorPanel({ claim, domain, maintenance }: { claim: ClaimView; domain: string; maintenance?: MaintenanceView }) {
+  return (
+    <div className="mb-5 flex flex-col gap-3 rounded-as-md border border-as-hairline px-4 py-3 text-sm text-as-ink-muted">
+      <div>
+        <VerifiedOperatorChip />
+        <p className="mt-2">
+          The holder of {domain}&apos;s SIGNING_KEY claimed this record on {formatShortDate(claim.claimedAt)}; it is operated by{' '}
+          <a
+            href={explorerAccount(claim.operator)}
+            target="_blank"
+            rel="noreferrer"
+            className="as-mono text-as-ink underline decoration-as-hairline"
+            title={claim.operator}
+          >
+            {shortKey(claim.operator)}
+          </a>
+          . This says who speaks for the anchor; it does not change the score.
+        </p>
+      </div>
+      {maintenance && (
+        <div className="border-t border-as-hairline pt-3">
+          <MaintenanceChip maintenance={maintenance} />
+          <p className="mt-2">
+            Announced by the operator {formatRelativeTime(maintenance.announcedAt)}. Checks during a window count like any
+            other, so it does not change the score.
+          </p>
+          <p className="mt-1 text-xs">
+            SHA-256 of the operator&apos;s note:{' '}
+            <span className="as-mono" title={maintenance.noteHash}>
+              {maintenance.noteHash.slice(0, 12)}…
+            </span>
+          </p>
+        </div>
+      )}
     </div>
   );
 }
@@ -201,6 +239,8 @@ export function AnchorDetailModal({
           </div>
         )}
 
+        {anchor.claim && <OperatorPanel claim={anchor.claim} domain={anchor.domain} maintenance={anchor.maintenance} />}
+
         {anchor.dispute && (
           <DisputePanel dispute={anchor.dispute} current={!!card && anchor.dispute.windowEnd === card.windowEnd} />
         )}
@@ -287,7 +327,7 @@ export function AnchorDetailModal({
                 <FlagChips flags={card.flags} />
               </div>
             )}
-            <QuorumPanel quorum={anchor.quorum} pending={anchor.pendingRound} sourceType={anchor.sourceType} />
+            <QuorumPanel quorum={anchor.quorum} pending={anchor.pendingRound} />
             <dl className="mt-4 grid grid-cols-3 gap-3 text-xs">
               <div className="flex flex-col gap-0.5">
                 <dt className="text-as-ink-faint">Confidence</dt>

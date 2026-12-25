@@ -1,6 +1,6 @@
 import { scValToNative, xdr } from '@stellar/stellar-sdk';
 import { contractDataVal, instanceKey, keyId, reportersKey } from './contract-state';
-import { createRpcPool } from './rpc';
+import { createRpcPool, type RpcPool } from './rpc';
 import { fetchEntries, fetchRecentEvents, ORACLE_CONTRACT_ID, REGISTRY_CONTRACT_ID } from './soroban';
 import { stroopsToXlm } from './format';
 import type { SourceType } from './types';
@@ -28,6 +28,12 @@ export const GOVERNANCE_TOPICS = [
   'anchor_reactivated',
   'anchor_removed',
   'anchor_claimed',
+  // Published once the contracts run the December 2026 code.
+  'maintenance_announced',
+  'maintenance_cancelled',
+  'anchor_retired',
+  'reporter_applied',
+  'archive_root_committed',
 ] as const;
 
 export interface ContractGovernance {
@@ -69,6 +75,10 @@ export interface GovernanceData {
   registry: ContractGovernance;
   oracle: OracleGovernance;
   reporters: Record<SourceType, string[]>;
+  /** The registry's code lets a claimed operator announce maintenance and
+   * retire its anchor. False until it is upgraded: nothing is offered that
+   * the contract would not know. */
+  operatorActions: boolean;
   /** The admins and any proposed admin, with their signers. */
   admins: AdminAccount[];
   /** The last 7 days, newest first. */
@@ -136,6 +146,28 @@ export function describeEvent(contract: 'registry' | 'oracle', e: { id: string; 
   return { id: e.id, contract, topic: String(name), at: e.ledgerClosedAt, txHash: e.txHash, details };
 }
 
+/** Whether a contract's wasm has every one of these functions: their names
+ * are in its interface section, as plain text. */
+export const wasmHasFunctions = (code: Uint8Array, names: string[]) => names.every((n) => Buffer.from(code).includes(n));
+
+const OPERATOR_FUNCTIONS = ['announce_maintenance', 'cancel_maintenance', 'retire_anchor'];
+/** By wasm hash: code never changes under its hash. */
+const operatorActionsOf = new Map<string, boolean>();
+
+async function hasOperatorActions(pool: RpcPool, instance: xdr.LedgerEntryData): Promise<boolean> {
+  const val = contractDataVal(instance);
+  if (val.type !== 'scvContractInstance' || val.instance.executable.type !== 'contractExecutableWasm') return false;
+  const hash = val.instance.executable.wasmHash;
+  const key = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash }));
+  const known = operatorActionsOf.get(keyId(key));
+  if (known !== undefined) return known;
+  const entry = (await fetchEntries(pool, [key])).entries.get(keyId(key))?.val;
+  if (entry?.type !== 'contractCode') return false;
+  const has = wasmHasFunctions(entry.contractCode.code, OPERATOR_FUNCTIONS);
+  operatorActionsOf.set(keyId(key), has);
+  return has;
+}
+
 async function adminAccount(address: string): Promise<AdminAccount> {
   try {
     const res = await fetch(`${HORIZON_URL}/accounts/${address}`, { next: { revalidate: 60 }, signal: AbortSignal.timeout(5000) });
@@ -179,11 +211,17 @@ export async function getGovernanceData(): Promise<GovernanceData> {
   // A proposed admin's signers count too: they are the ones who sign its
   // accept_admin, from the panel's queue.
   const candidates = [registry.admin, oracle.admin, registry.pendingAdmin, oracle.pendingAdmin].filter((a): a is string => !!a);
-  const admins = await Promise.all([...new Set(candidates)].map(adminAccount));
+  const [admins, operatorActions] = await Promise.all([
+    Promise.all([...new Set(candidates)].map(adminAccount)),
+    hasOperatorActions(pool, registryInstance).catch((err) => {
+      console.warn('[panel] could not read the registry code:', (err as Error).message);
+      return false;
+    }),
+  ]);
   const history = events
     .map((e) => describeEvent(e.contractId?.toString() === REGISTRY_CONTRACT_ID ? 'registry' : 'oracle', e))
     .reverse();
-  return { registry, oracle, reporters, admins, history };
+  return { registry, oracle, reporters, operatorActions, admins, history };
 }
 
 /** Whether `address` may sign for an admin: the admin key itself, or one

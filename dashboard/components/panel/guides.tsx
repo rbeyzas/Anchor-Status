@@ -1,4 +1,5 @@
 // What each part of /panel is for and how to use it, in one place.
+import { MAX_MAINTENANCE_HOURS, MAX_NOTICE_DAYS } from '@/lib/maintenance';
 import type { GuideContent } from './parts';
 
 const days = (s: number) => (s % 86400 === 0 ? `${s / 86400} days` : s % 3600 === 0 ? `${s / 3600} hours` : `${s} seconds`);
@@ -10,18 +11,48 @@ export const CLAIM_GUIDE: GuideContent = {
       Make sure your domain&apos;s <span className="as-mono">/.well-known/stellar.toml</span> has a <span className="as-mono">SIGNING_KEY</span>{' '}
       and that you hold its secret. Anchors with SEP-10 already have one.
     </>,
+    <>Connect the wallet that should operate the anchor; it needs a little XLM for the fee. The message to sign names this wallet.</>,
     <>
-      Choose your anchor below. Step 1 shows the key our reporters recorded on-chain from your stellar.toml; they check it every 20 minutes, so
+      Under Claim an anchor, choose yours. It shows the key our reporters recorded on-chain from your stellar.toml; they check it every 20 minutes, so
       a key you just added shows up within the hour.
     </>,
-    <>Connect the wallet that should operate the anchor; it needs a little XLM for the fee. The message to sign names this wallet.</>,
     <>
       Sign the message with the <span className="as-mono">SIGNING_KEY</span> secret on your own machine, for example with the command shown. Never paste
       that secret into a website, this one included.
     </>,
-    <>Paste the 128-character signature and press Claim; approve the transaction in your wallet.</>,
+    <>
+      Paste the 128-character signature and press Claim; approve the transaction in your wallet. Your public card then shows{' '}
+      <strong className="text-as-ink">Verified operator</strong>.
+    </>,
   ],
   note: 'A signature works once, for this wallet only. A record that holds stake can only change hands after its current operator withdraws it.',
+};
+
+export const MAINTENANCE_GUIDE: GuideContent = {
+  title: 'How to announce maintenance',
+  steps: [
+    <>Claim your anchor first: only its claimed operator can announce.</>,
+    <>Write a short note about the work and publish it where your users look, for example your status page. Only its SHA-256 goes on-chain.</>,
+    <>
+      Enter the start and end in UTC. A window starts at most {MAX_NOTICE_DAYS} days from now and lasts at most {MAX_MAINTENANCE_HOURS} hours. Press
+      Announce maintenance and approve in your wallet.
+    </>,
+    <>Your public card shows the window. Contracts that ask AnchorGuard are told Maintenance while it runs, so they can send payments elsewhere.</>,
+    <>Finished early or postponed? Cancel it, then announce the new time. The card shows that it was cancelled.</>,
+  ],
+  note: 'A window never changes the score: failed checks during it still count toward uptime, as they do for every anchor.',
+};
+
+export const RETIRE_GUIDE: GuideContent = {
+  title: 'How to retire your anchor',
+  steps: [
+    <>Retire an anchor that has stopped for good. For planned downtime, announce maintenance instead.</>,
+    <>Publish a statement: why it closes and what its users should do. Only its SHA-256 goes on-chain.</>,
+    <>Paste the statement, type the anchor&apos;s id to confirm, press Retire and approve in your wallet.</>,
+    <>The anchor is shown as closed and is no longer measured or ranked; the oracle refuses new cards for it. Its record and history stay.</>,
+    <>Stake on the record can still be withdrawn.</>,
+  ],
+  note: 'You cannot undo it yourself: only the contracts’ admins can put the anchor back.',
 };
 
 export const stakeGuide = (minStakeXlm: number, cooldown: string): GuideContent => ({

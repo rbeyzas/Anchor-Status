@@ -8,6 +8,7 @@ import type {
   DisputeStatus,
   DisputeView,
   LifecycleView,
+  MaintenanceView,
   PendingRoundView,
   QuorumView,
   RiskReason,
@@ -62,6 +63,11 @@ export const lifecycleKey = (registryId: string, anchorId: string) =>
 /** Registry `DataKey::Claim(id)` → ClaimInfo, once the operator claimed it. */
 export const claimKey = (registryId: string, anchorId: string) =>
   contractDataKey(registryId, enumKey('Claim', xdr.ScVal.scvSymbol(anchorId)));
+
+/** Registry `DataKey::Maintenance(id)` → MaintenanceWindow, once the
+ * operator announced one. A registry from before maintenance has none. */
+export const maintenanceKey = (registryId: string, anchorId: string) =>
+  contractDataKey(registryId, enumKey('Maintenance', xdr.ScVal.scvSymbol(anchorId)));
 
 /** Registry `DataKey::WithdrawalRequest(id)` → a stake withdrawal waiting
  * out its cooldown. */
@@ -253,6 +259,18 @@ export function decodeDispute(entry: xdr.LedgerEntryData): DisputeView {
 export function decodeClaim(entry: xdr.LedgerEntryData): ClaimView {
   const raw = scValToNative(contractDataVal(entry)) as Record<string, unknown>;
   return { operator: String(raw.operator), claimedAt: new Date(Number(raw.claimed_at) * 1000).toISOString() };
+}
+
+export function decodeMaintenance(entry: xdr.LedgerEntryData): MaintenanceView {
+  const raw = scValToNative(contractDataVal(entry)) as Record<string, unknown>;
+  const iso = (seconds: unknown) => new Date(Number(seconds) * 1000).toISOString();
+  return {
+    startsAt: iso(raw.starts_at),
+    endsAt: iso(raw.ends_at),
+    announcedAt: iso(raw.announced_at),
+    noteHash: Buffer.from(raw.note_hash as Uint8Array).toString('hex'),
+    cancelled: raw.cancelled === true,
+  };
 }
 
 export function decodeWithdrawal(entry: xdr.LedgerEntryData): WithdrawalView {

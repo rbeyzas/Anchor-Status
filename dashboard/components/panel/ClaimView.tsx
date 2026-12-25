@@ -6,7 +6,7 @@ import { invoke, read } from '@/lib/wallet';
 import { useAction } from './OperatorView';
 import type { PanelAnchor } from './Panel';
 import { CLAIM_GUIDE } from './guides';
-import { bytesToHex, Field, hexToBytes, INPUT, Section, TxLink } from './parts';
+import { bytesToHex, Field, FIELD_BOX, hexToBytes, INPUT, Section, TxLink } from './parts';
 
 type Lookup = { signingKey: string | null; message: string } | { error: string };
 
@@ -101,13 +101,13 @@ export function ClaimView({ address, anchors, registryId }: { address: string; a
                 <>
                   <div className="flex flex-col gap-2">
                     <h3 className="text-sm font-medium text-as-ink">2. Sign this message with the SIGNING_KEY</h3>
-                    <textarea readOnly className={`${INPUT} h-24 py-2`} value={lookup.message} onFocus={(e) => e.target.select()} aria-label="Claim message, hex" />
+                    <textarea readOnly className={`as-mono ${FIELD_BOX} h-24 py-2`} value={lookup.message} onFocus={(e) => e.target.select()} aria-label="Claim message, hex" />
                     <p className="text-xs text-as-ink-faint">
                       It names this wallet as the new operator, so connect the wallet that should operate the anchor first. Sign
                       the raw bytes (ed25519, not a Stellar signed message) where the secret lives, for example from{' '}
                       <span className="as-mono">services/aggregator</span>:
                     </p>
-                    <textarea readOnly className={`${INPUT} h-20 py-2 text-xs`} value={signCommand(lookup.message)} onFocus={(e) => e.target.select()} aria-label="Signing command" />
+                    <textarea readOnly className={`as-mono ${FIELD_BOX} h-20 py-2 text-xs`} value={signCommand(lookup.message)} onFocus={(e) => e.target.select()} aria-label="Signing command" />
                   </div>
 
                   <form

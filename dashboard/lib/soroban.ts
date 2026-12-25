@@ -16,6 +16,7 @@ import {
   decodeDispute,
   decodeHealth,
   decodeLifecycle,
+  decodeMaintenance,
   decodeQuorum,
   decodeRound,
   disputeKey,
@@ -23,6 +24,7 @@ import {
   instanceKey,
   keyId,
   lifecycleKey,
+  maintenanceKey,
   NEW_HEALTH,
   quorumKey,
   readQuorumThreshold,
@@ -178,8 +180,8 @@ async function fetchLiveDashboardData(pool: RpcPool): Promise<{ anchors: AnchorV
   const oracleInstance = instances.get(keyId(instanceKey(ORACLE_CONTRACT_ID)));
   const threshold = oracleInstance ? readQuorumThreshold(oracleInstance.val) : 1;
 
-  // Every anchor's record, health, card, quorum, open round, dispute and
-  // lifecycle status in a few batched calls, instead of simulated contract
+  // Every anchor's record, health, card, quorum, open round, dispute,
+  // lifecycle status, claim and maintenance window in a few batched calls, instead of simulated contract
   // calls per anchor. Keys an older contract never wrote are just absent.
   const keys = anchorIds.flatMap((id) => [
     anchorInfoKey(REGISTRY_CONTRACT_ID, id),
@@ -191,6 +193,7 @@ async function fetchLiveDashboardData(pool: RpcPool): Promise<{ anchors: AnchorV
     disputeKey(ORACLE_CONTRACT_ID, id),
     claimKey(REGISTRY_CONTRACT_ID, id),
     withdrawalKey(REGISTRY_CONTRACT_ID, id),
+    maintenanceKey(REGISTRY_CONTRACT_ID, id),
   ]);
   const [{ entries, latestLedger }, history] = await Promise.all([
     fetchEntries(pool, keys),
@@ -255,6 +258,8 @@ async function fetchLiveDashboardData(pool: RpcPool): Promise<{ anchors: AnchorV
     const withdrawalVal = live(withdrawalKey(REGISTRY_CONTRACT_ID, anchorId));
     const claim = claimVal && optional('claim', () => decodeClaim(claimVal));
     const withdrawal = withdrawalVal && optional('withdrawal request', () => decodeWithdrawal(withdrawalVal));
+    const maintenanceVal = live(maintenanceKey(REGISTRY_CONTRACT_ID, anchorId));
+    const maintenance = maintenanceVal && optional('maintenance window', () => decodeMaintenance(maintenanceVal));
     const lastUpdated = new Date(Number(info.lastUpdated) * 1000).toISOString();
     const points = history.get(anchorId) ?? [];
     anchors.push({
@@ -277,6 +282,7 @@ async function fetchLiveDashboardData(pool: RpcPool): Promise<{ anchors: AnchorV
       ...(deactivated ? { deactivated } : {}),
       ...(claim ? { claim } : {}),
       ...(withdrawal ? { withdrawal } : {}),
+      ...(maintenance ? { maintenance } : {}),
     });
   }
   if (pool.activeProvider !== 'primary') console.warn('[dashboard] this render was served by the backup RPC');

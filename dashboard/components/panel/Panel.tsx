@@ -13,12 +13,13 @@ import { ClaimView } from './ClaimView';
 import { carried, decisionsFor, useDisputesData } from './dispute-progress';
 import { DisputeDecisions } from './DisputeDecisions';
 import { OperatorView } from './OperatorView';
-import { shortKey } from './parts';
+import { CLAIM_GUIDE, MAINTENANCE_GUIDE, RETIRE_GUIDE } from './guides';
+import { Guide, Section, shortKey } from './parts';
 import { isPending, useQueue } from './QueuePanel';
 
 export type PanelAnchor = Pick<
   AnchorViewModel,
-  'anchorId' | 'name' | 'domain' | 'sourceType' | 'operator' | 'stake' | 'claim' | 'withdrawal' | 'dispute' | 'deactivated'
+  'anchorId' | 'name' | 'domain' | 'sourceType' | 'operator' | 'stake' | 'claim' | 'withdrawal' | 'maintenance' | 'dispute' | 'deactivated'
 > & { cardWindowEnd?: string; cardScore?: number };
 
 /** The admin key itself, or one of a multisig admin's signers. */
@@ -27,12 +28,17 @@ const isAdminSigner = (address: string, g: GovernanceData) =>
 
 type TabId = 'anchors' | 'disputes' | 'transactions' | 'contracts' | 'claim';
 
-const ROLES: { icon: ReactNode; title: string; who: string; can: string[] }[] = [
+const ROLES = (operatorActions: boolean): { icon: ReactNode; title: string; who: string; can: string[] }[] => [
   {
     icon: <Anchor size={20} aria-hidden="true" />,
     title: 'Anchor operators',
     who: 'You run an anchor we measure.',
-    can: ['Claim its record with your stellar.toml SIGNING_KEY', 'Add or withdraw stake', 'Dispute a score card you believe is wrong'],
+    can: [
+      'Claim its record with your stellar.toml SIGNING_KEY',
+      ...(operatorActions ? ['Announce planned maintenance, or retire your anchor'] : []),
+      'Add or withdraw stake',
+      'Dispute a score card you believe is wrong',
+    ],
   },
   {
     icon: <ShieldCheck size={20} aria-hidden="true" />,
@@ -48,7 +54,23 @@ const ROLES: { icon: ReactNode; title: string; who: string; can: string[] }[] = 
   },
 ];
 
-function Intro({ busy, onConnect }: { busy: boolean; onConnect: () => void }) {
+/** Claim, maintenance and retirement step by step, readable before a wallet
+ * is connected. */
+function OperatorGuide({ operatorActions }: { operatorActions: boolean }) {
+  return (
+    <Section title="Operator guide" aside="for anchors' own operators">
+      <Guide {...CLAIM_GUIDE} open />
+      {operatorActions && (
+        <>
+          <Guide {...MAINTENANCE_GUIDE} />
+          <Guide {...RETIRE_GUIDE} />
+        </>
+      )}
+    </Section>
+  );
+}
+
+function Intro({ busy, onConnect, operatorActions }: { busy: boolean; onConnect: () => void; operatorActions: boolean }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="as-panel flex flex-col items-start gap-4 px-5 py-6 sm:flex-row sm:items-center sm:justify-between">
@@ -64,7 +86,7 @@ function Intro({ busy, onConnect }: { busy: boolean; onConnect: () => void }) {
         </button>
       </div>
       <div className="grid gap-4 md:grid-cols-3">
-        {ROLES.map((r) => (
+        {ROLES(operatorActions).map((r) => (
           <div key={r.title} className="as-panel px-5 py-5">
             <div className="flex items-center gap-2 text-as-signal">
               {r.icon}
@@ -82,6 +104,7 @@ function Intro({ busy, onConnect }: { busy: boolean; onConnect: () => void }) {
           </div>
         ))}
       </div>
+      <OperatorGuide operatorActions={operatorActions} />
     </div>
   );
 }
@@ -177,7 +200,7 @@ export function Panel({ anchors, governance, readAt }: { anchors: PanelAnchor[];
   if (!address) {
     return (
       <>
-        <Intro busy={busy} onConnect={connect} />
+        <Intro busy={busy} onConnect={connect} operatorActions={governance.operatorActions} />
         {error && <p className="mt-4 text-sm text-as-danger">{error}</p>}
       </>
     );

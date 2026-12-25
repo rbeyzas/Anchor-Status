@@ -25,6 +25,11 @@ const EVENT: Record<string, { label: string; tone: ChipTone }> = {
   anchor_reactivated: { label: 'Anchor reactivated', tone: 'signal' },
   anchor_removed: { label: 'Anchor removed', tone: 'neutral' },
   anchor_claimed: { label: 'Anchor claimed', tone: 'pulse' },
+  maintenance_announced: { label: 'Maintenance announced', tone: 'pulse' },
+  maintenance_cancelled: { label: 'Maintenance cancelled', tone: 'neutral' },
+  anchor_retired: { label: 'Anchor retired', tone: 'neutral' },
+  reporter_applied: { label: 'Reporter applied', tone: 'amber' },
+  archive_root_committed: { label: 'Archive root', tone: 'pulse' },
 };
 
 /** The fields worth a glance; addresses and hashes shortened. */
@@ -32,7 +37,13 @@ function eventSummary(e: GovernanceEvent): string {
   return Object.entries(e.details)
     .map(([k, v]) => {
       const short = /^[GC][A-Z2-7]{55}$/.test(v) ? shortKey(v) : /^[0-9a-f]{64}$/.test(v) ? `${v.slice(0, 8)}…` : v;
-      const when = /(_at|_time)$/.test(k) && /^\d{9,}$/.test(v) ? new Date(Number(v) * 1000).toISOString().slice(0, 16).replace('T', ' ') : short;
+      const when =
+        /(_at|_time)$/.test(k) && /^\d{9,}$/.test(v)
+          ? new Date(Number(v) * 1000).toISOString().slice(0, 16).replace('T', ' ')
+          : // An archive root's day, counted in UTC days since 1970.
+            k === 'day' && /^\d{1,6}$/.test(v)
+            ? new Date(Number(v) * 86_400_000).toISOString().slice(0, 10)
+            : short;
       return k.startsWith('topic') ? when : `${k.replace(/_/g, ' ')} ${when}`;
     })
     .join(' · ');

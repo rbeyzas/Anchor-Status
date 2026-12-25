@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { StatusChip, type ChipTone } from '@/components/StatusChip';
 import type { QueueView } from '@/lib/admin-queue';
 import { buildArgs, expandValues, METHODS } from '@/lib/admin-calls';
+import { explainFailure } from '@/lib/contract-errors';
 import type { GovernanceData } from '@/lib/governance';
 import { rejectMessage } from '@/lib/queue-message';
 import { buildAdminCall, sequenceOf, signEnvelope, signText } from '@/lib/wallet';
@@ -260,7 +261,8 @@ export function QueuePanel({ address, governance: g, queue }: { address: string;
             const note = label.trim() || `${target}: ${spec.label}`;
             await api({ action: 'create', label: many && all.length > 1 ? `${note} (${sets[k][many.name]})` : note, xdr: signed });
           } catch (err) {
-            throw new Error(all.length > 1 ? `${k} of ${all.length} proposed; stopped at ${sets[k][many!.name]}: ${(err as Error).message}` : (err as Error).message);
+            const why = explainFailure(target, (err as Error).message ?? String(err));
+            throw new Error(all.length > 1 ? `${k} of ${all.length} proposed; stopped at ${sets[k][many!.name]}: ${why}` : why);
           }
         }
       },

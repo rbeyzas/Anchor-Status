@@ -3,7 +3,7 @@
 # testnet contracts, before the live pair is upgraded to it. Needs no key
 # from .env; every key is a throwaway funded by Friendbot.
 #
-#   scripts/rehearse-december.sh <registry.wasm> <oracle.wasm> <anchor_guard.wasm>
+#   scripts/rehearse-december.sh <registry.wasm> <oracle.wasm> <anchor_guard.wasm> [guarded_wallet.wasm]
 #
 #   1. the wasm both live contracts run today, under new IDs, upgraded to
 #      the given wasm the way the live pair will be: registry first, then
@@ -24,7 +24,10 @@
 #   7. maintenance: an unclaimed anchor, a window in the past and a
 #      73-hour window are refused; a window is announced, AnchorGuard
 #      refuses the anchor while it runs, it is cancelled and the anchor
-#      passes again;
+#      passes again. With the wallet's wasm given, a passkey-owned guarded
+#      wallet (a software passkey, demo/passkey-wallet) also pays the
+#      anchor before the window, and a payment prepared then and sent
+#      while it runs must fail on chain with #3 Maintenance;
 #   8. retirement: an unclaimed anchor is refused; the operator retires
 #      dec_a; a new card is refused and AnchorGuard says Inactive.
 #
@@ -40,12 +43,17 @@ set -euo pipefail
 HERE="$PWD"
 cd "$(dirname "$0")/.."
 REPO="$PWD"
-REG_WASM="${1:-}"; ORA_WASM="${2:-}"; GUARD_WASM="${3:-}"
-if [ -z "$GUARD_WASM" ]; then sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 2; fi
+REG_WASM="${1:-}"; ORA_WASM="${2:-}"; GUARD_WASM="${3:-}"; WALLET_WASM="${4:-}"
+if [ -z "$GUARD_WASM" ]; then sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 2; fi
 for f in "$REG_WASM" "$ORA_WASM" "$GUARD_WASM"; do [ -f "$f" ] || { echo "no wasm at $f"; exit 2; }; done
 command -v jq >/dev/null || { echo "jq is required"; exit 2; }
 command -v python3 >/dev/null || { echo "python3 is required (serves the evidence directory)"; exit 2; }
 [ -d services/aggregator/node_modules ] || { echo "run npm install in services/aggregator first"; exit 2; }
+if [ -n "$WALLET_WASM" ]; then
+  [ -f "$WALLET_WASM" ] || { echo "no wasm at $WALLET_WASM"; exit 2; }
+  WALLET_WASM="$(cd "$(dirname "$WALLET_WASM")" && pwd)/$(basename "$WALLET_WASM")"
+  [ -d demo/passkey-wallet/node_modules ] || { echo "run npm install in demo/passkey-wallet first"; exit 2; }
+fi
 
 if [ -z "${STELLAR:-}" ]; then
   if [ -x "$HOME/.local/bin/stellar" ]; then STELLAR="$HOME/.local/bin/stellar"; else STELLAR=stellar; fi
@@ -125,6 +133,7 @@ log "== rehearsal of the December 2026 code, $STAMP"
 log "registry wasm     $(shasum -a 256 "$REG_WASM" | cut -c1-64)"
 log "oracle wasm       $(shasum -a 256 "$ORA_WASM" | cut -c1-64)"
 log "AnchorGuard wasm  $(shasum -a 256 "$GUARD_WASM" | cut -c1-64)"
+[ -z "$WALLET_WASM" ] || log "wallet wasm       $(shasum -a 256 "$WALLET_WASM" | cut -c1-64)"
 log "stellar CLI       $(stellar --version | head -1)"
 
 for name in admin r1 r2 r3 operator signer; do
@@ -301,12 +310,19 @@ refused "$OP" "a window that started an hour ago" 25 --id "$REG" -- announce_mai
   --starts_at $((NOW - 3600)) --ends_at $((NOW + 3600)) --note_hash "$NOTE"
 refused "$OP" "a 73-hour window" 27 --id "$REG" -- announce_maintenance --anchor_id dec_a \
   --starts_at $((NOW + 600)) --ends_at $((NOW + 600 + 73 * 3600)) --note_hash "$NOTE"
-START=$(( $(date -u +%s) + 90 ))
-costed "$OP" "announce_maintenance, starts in 90 s, 1 hour" --id "$REG" -- announce_maintenance --anchor_id dec_a \
+# The wallet needs about a minute before the window for its two payments.
+LEAD=90; [ -z "$WALLET_WASM" ] || LEAD=150
+START=$(( $(date -u +%s) + LEAD ))
+costed "$OP" "announce_maintenance, starts in $LEAD s, 1 hour" --id "$REG" -- announce_maintenance --anchor_id dec_a \
   --starts_at $START --ends_at $((START + 3600)) --note_hash "$NOTE" >/dev/null
 cost "$ADMIN" "get_maintenance" --id "$REG" -- get_maintenance --anchor_id dec_a
 log "  window: $(look --id "$REG" -- get_maintenance --anchor_id dec_a | jq -c .)"
 G=$(gcheck dec_a); log "  check dec_a before it starts: $G"; must "check before the window" "$G" pass
+if [ -n "$WALLET_WASM" ]; then
+  log "   a guarded wallet pays dec_a before the window and is refused while it runs:"
+  (cd demo/passkey-wallet && COSTS_OUT="$COSTS" SOROBAN_RPC_URL="$RPC" \
+    node test/maintenance-testnet.mjs "$WALLET_WASM" "$GUARD" "$REG" dec_a 2>&1) | tee -a "$LOG"
+fi
 while [ "$(date -u +%s)" -lt $((START + 15)) ]; do sleep 5; done
 G=$(gcheck dec_a); log "  check dec_a while it runs: $G (3 = Maintenance)"; must "check during the window" "$G" "#3"
 log "  card while it runs: $(card_score) (the window changes no score)"

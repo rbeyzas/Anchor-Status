@@ -105,6 +105,17 @@ export interface ClaimView {
   claimedAt: string;
 }
 
+/** The operator's latest maintenance window (registry `Maintenance(id)`):
+ * upcoming, running, past or cancelled. It never changes a score. */
+export interface MaintenanceView {
+  startsAt: string;
+  endsAt: string;
+  announcedAt: string;
+  /** SHA-256 of the operator's note about the work, published off-chain. */
+  noteHash: string;
+  cancelled: boolean;
+}
+
 /** A stake withdrawal waiting out its cooldown. */
 export interface WithdrawalView {
   /** In XLM (already converted from stroops). */
@@ -162,6 +173,7 @@ export interface AnchorViewModel {
   operator: string;
   claim?: ClaimView;
   withdrawal?: WithdrawalView;
+  maintenance?: MaintenanceView;
   /** Admitted through /apply rather than registered by us or found by
    * discovery. Kept on the view model, not in `status`, because testnet has
    * no status file: the applications files are the only record both
