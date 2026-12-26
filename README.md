@@ -358,6 +358,13 @@ reads it from `HISTORY_ARCHIVE_URL` server-side and unions it into the live
 contract read. If it is unreachable the dashboard still renders live data —
 just with a shorter chart.
 
+`npm run evidence` is separate from the archive and changes nothing: it lists,
+with transaction links, what was done on the two contracts (upgrades, reporter
+applications and authorizations, claims, maintenance, retirements), each
+reporter's daily archive roots, and with `--cards-of <reporter>` the final
+cards that reporter took part in. `--file <events.json>` keeps what it read
+beyond the RPC's 7 days.
+
 ## Anchor onboarding
 
 Discovery finds anchors that publish a SEP-6/24 server; an anchor that doesn't yet appear can apply to be measured instead.

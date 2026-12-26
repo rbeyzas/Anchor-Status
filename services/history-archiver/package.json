@@ -8,6 +8,7 @@
     "archive": "tsx src/index.ts archive",
     "backfill": "tsx src/index.ts backfill",
     "verify": "tsx src/index.ts verify",
+    "evidence": "tsx src/chain-evidence.ts",
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"
