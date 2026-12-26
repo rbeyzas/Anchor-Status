@@ -36,6 +36,10 @@ Root-level setup / deploy / demo scripts.
   late cards, archive roots, maintenance, retirement, AnchorGuard and,
   given its wasm, the guarded wallet, with the simulated cost of each) on freshly deployed testnet contracts before
   touching the live ones.
+- `deploy-guard.sh plan|deploy|check` — puts AnchorGuard next to the live
+  registry and oracle: the rehearsed wasm, already on testnet, by its hash,
+  and only once both run the code it was rehearsed with. `check <id>` reads a
+  deployed one: its code, the contracts it reads, its answer for an anchor.
 - `watch-peer.mjs` — every 10 minutes: alerts (Telegram) when the other
   server's data goes stale or a step of this server's round fails several
   rounds in a row.

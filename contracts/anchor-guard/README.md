@@ -67,6 +67,12 @@ The guard's instance lives as long as the network allows from deployment
 (its constructor extends it to the maximum); nothing extends it later.
 Extend it with `stellar contract extend` before it runs out.
 
+## Deploy
+
+[`scripts/deploy-guard.sh`](../../scripts/deploy-guard.sh) deploys it against
+the live registry and oracle on testnet (`plan` shows what it would do and
+sends nothing). Any funded key can deploy it; the key gets no rights over it.
+
 ## Build and test
 
 The oracle and registry interfaces come from their built wasm
