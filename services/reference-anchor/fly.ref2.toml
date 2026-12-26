@@ -1,0 +1,31 @@
+# The second reference anchor, at ref2.monarank.xyz (testnet): the same code as
+# ref1, with keys of its own. Always pass this file: `fly deploy -c fly.ref2.toml`.
+app = "monarank-ref2"
+primary_region = "fra"
+
+[build]
+
+[env]
+  HOME_DOMAIN = "ref2.monarank.xyz"
+  ORG_NAME = "MonaRank reference anchor 2 (testnet)"
+  ASSET_CODE = "MONAREF"
+  # Reporters A and B: exempt from the sandbox limits (src/anchor.ts).
+  TRUSTED_IPS = "37.221.76.23,95.169.201.61"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[http_service.checks]]
+  grace_period = "10s"
+  interval = "30s"
+  method = "GET"
+  path = "/.well-known/stellar.toml"
+  timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

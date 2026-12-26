@@ -226,7 +226,7 @@ export function createAnchor(cfg: AnchorConfig, chain: Chain, now: () => Date = 
 
   const toml = [
     '# Reference anchor run by MonaRank, on the Stellar testnet: measured like any',
-    '# other anchor, and the one the operator claim and dispute flows are shown on.',
+    '# other anchor, and used to show what an operator can do with its record.',
     `NETWORK_PASSPHRASE = "${cfg.networkPassphrase}"`,
     `SIGNING_KEY = "${cfg.signingKey.publicKey()}"`,
     `WEB_AUTH_ENDPOINT = "${base}/auth"`,

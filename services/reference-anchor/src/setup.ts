@@ -2,17 +2,18 @@
 // the distribution account, and the issuer's home_domain pointing at the
 // anchor (so the asset reads as issued by it). Secrets go to a local file,
 // mode 600, never to the terminal:
-//   npm run setup -- .env.ref1      then: fly secrets import < .env.ref1
+//   HOME_DOMAIN=ref1.monarank.xyz npm run setup -- .env.ref1
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { Asset, Horizon, Keypair, Networks, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
 
 const out = process.argv[2];
-if (!out) throw new Error('usage: npm run setup -- <secrets file>');
+// No default: keys made for one anchor must not end up naming another.
+const homeDomain = process.env.HOME_DOMAIN;
+if (!out || !homeDomain) throw new Error('usage: HOME_DOMAIN=<domain> npm run setup -- <secrets file>');
 if (fs.existsSync(out)) throw new Error(`${out} exists; refusing to replace keys that may already be in use`);
 
 const horizon = new Horizon.Server(process.env.HORIZON_URL ?? 'https://horizon-testnet.stellar.org');
-const homeDomain = process.env.HOME_DOMAIN ?? 'ref1.monarank.xyz';
 const code = process.env.ASSET_CODE ?? 'MONAREF';
 const supply = process.env.SUPPLY ?? '1000000';
 
