@@ -15,6 +15,9 @@ const FETCH_TIMEOUT_MS = Number(process.env.HISTORY_FETCH_TIMEOUT_MS ?? '5000');
 interface ArchiveFile {
   version: number;
   updatedAt: string;
+  /** Set in the archiver's small chart file (history-chart.json), which
+   * keeps an even selection of each anchor's points. */
+  thinned?: boolean;
   anchors: Record<
     string,
     {
@@ -87,6 +90,15 @@ export function thinHistory(points: ScorePoint[], max = MAX_CHART_POINTS): Score
 }
 const slashKey = (e: SlashEvent) => `${e.timestamp}|${e.amount}`;
 
+/** The live points to add to the archived ones. A thinned archive already
+ * covers the time up to its last point; adding every live point of the last
+ * week there would stretch that week over nearly half of the chart. */
+function liveScores(anchor: AnchorViewModel, archived: ScorePoint[], thinned?: boolean): ScorePoint[] {
+  const last = archived.at(-1);
+  if (!thinned || !last) return anchor.scoreHistory;
+  return anchor.scoreHistory.filter((p) => p.timestamp > last.timestamp);
+}
+
 /** Unions archived history into the live anchors. Live data wins nothing and
  * loses nothing — both sides are merged, so a gap in either is filled by the
  * other. */
@@ -100,7 +112,7 @@ export function mergeArchiveInto(
     if (!archived) return anchor;
     return {
       ...anchor,
-      scoreHistory: thinHistory(unionBy(anchor.scoreHistory, archived.scoreHistory, scoreKey)),
+      scoreHistory: thinHistory(unionBy(liveScores(anchor, archived.scoreHistory, archive.thinned), archived.scoreHistory, scoreKey)),
       slashEvents: unionBy(anchor.slashEvents, toSlashEvents(archived.slashEvents), slashKey),
     };
   });

@@ -79,6 +79,23 @@ location = /incidents.json {
 }
 ```
 
+`history-archiver` writes a second, small file beside `history.json` on
+every run: `history-chart.json`, at most 200 points per anchor, for the
+dashboard's charts. The full archive stays at `/history.json`.
+
+```nginx
+location = /history-chart.json {
+    alias /var/lib/anchor-status/history-chart.json;
+    default_type application/json;
+    add_header Access-Control-Allow-Origin "*" always;
+    add_header Cache-Control "no-store" always;
+}
+```
+
+Once `curl http://<host>/history-chart.json` answers, point the dashboard at
+it (Vercel): `HISTORY_ARCHIVE_URL=http://<host>/history-chart.json`, and
+redeploy.
+
 Keep backups of the config out of `sites-enabled/`: nginx globs that
 directory, and a copy of the server block there fails the config test as a
 duplicate default server.

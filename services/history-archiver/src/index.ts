@@ -1,4 +1,4 @@
-import { loadArchive, mergeAnchor, saveArchive } from './archive.js';
+import { loadArchive, mergeAnchor, saveArchive, saveChartArchive } from './archive.js';
 import { config } from './config.js';
 import { eventFilters, groupByAnchor, scanEvents } from './events.js';
 import { FALLBACK_CONCURRENCY, PRIMARY_CONCURRENCY, provider, RpcPool } from './rpc.js';
@@ -59,6 +59,12 @@ async function main() {
   }
   archive.updatedAt = new Date().toISOString();
   saveArchive(config.archivePath, archive);
+  try {
+    saveChartArchive(config.archivePath, archive);
+  } catch (err) {
+    // Derived from the archive, which is already safe; the next run retries.
+    console.error('[history-archiver] could not write the chart file:', (err as Error).message);
+  }
 
   const totals = Object.values(archive.anchors).reduce((sum, a) => sum + a.scoreHistory.length, 0);
   const cards = Object.values(archive.anchors).reduce((sum, a) => sum + (a.scoreCards?.length ?? 0), 0);

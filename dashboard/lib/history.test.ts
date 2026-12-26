@@ -62,6 +62,16 @@ describe('mergeArchiveInto', () => {
     expect(merged[0].scoreHistory).toHaveLength(2);
   });
 
+  it('adds only the live points after the end of a thinned archive', () => {
+    const live = ['2026-09-15T00:00:00Z', '2026-09-16T00:00:00Z', '2026-09-17T00:00:00Z'].map((timestamp) => ({ timestamp, score: 50 }));
+    const scoreHistory = [{ timestamp: '2026-08-01T00:00:00Z', score: 20 }, { timestamp: '2026-09-16T00:00:00Z', score: 50 }];
+    const times = (thinned: boolean) =>
+      mergeArchiveInto([anchor({ scoreHistory: live })], { ...(archive({ a: { scoreHistory, slashEvents: [] } }) as object), thinned } as never)[0]
+        .scoreHistory.map((p) => p.timestamp.slice(5, 10));
+    expect(times(true)).toEqual(['08-01', '09-16', '09-17']);
+    expect(times(false)).toEqual(['08-01', '09-15', '09-16', '09-17']);
+  });
+
   it('leaves anchors that the archive has never seen alone', () => {
     const merged = mergeArchiveInto([anchor({ anchorId: 'unknown' })], archive({ a: { scoreHistory: [], slashEvents: [] } }));
     expect(merged[0].scoreHistory).toHaveLength(1);

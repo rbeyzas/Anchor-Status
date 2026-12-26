@@ -56,6 +56,17 @@ export interface Archive {
   anchors: Record<string, AnchorArchive>;
 }
 
+/** The small file the dashboard reads for its charts, derived from the
+ * archive on every run. `thinned` tells it that points are missing between
+ * the first and the last, so the last week's live points must not be mixed
+ * into them. */
+export interface ChartArchive {
+  version: 1;
+  updatedAt: string;
+  thinned: true;
+  anchors: Record<string, Pick<AnchorArchive, 'scoreHistory' | 'slashEvents'>>;
+}
+
 export function emptyArchive(): Archive {
   return { version: 1, updatedAt: new Date(0).toISOString(), anchors: {} };
 }

@@ -40,6 +40,23 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
 log() { echo "$*" | tee -a "$LOG"; }
+# The public RPC refuses calls when it is busy. A call refused while it was
+# still being simulated was never sent, so it is safe to repeat; a read is
+# always safe to repeat. Anything else fails as it would without this.
+BUSY='preflight queue full'
+READ_BUSY="$BUSY|retry later|[Tt]imeout|timed out|Too Many Requests|429|50[234]"
+stellar() {
+  local err rc try pattern="$BUSY"
+  case " $* " in *" --send=no "*|*" contract fetch "*) pattern="$READ_BUSY" ;; esac
+  err=$(mktemp "$WORK/rpc.XXXXXX")
+  for try in 1 2 3 4 5 6; do
+    rc=0; command stellar "$@" 2>"$err" || rc=$?
+    if [ "$rc" -eq 0 ] || ! grep -qE "$pattern" "$err"; then break; fi
+    [ "$try" -eq 6 ] || sleep $((try * 5))
+  done
+  cat "$err" >&2
+  return "$rc"
+}
 # Runs a contract call, logs its transaction hash, prints its result.
 call() {
   local label="$1"; shift
@@ -86,6 +103,8 @@ for id in "${ids[@]:0:$n}"; do
     --operator "$ADMIN" --anchor_id "$id" --name "$(jq -r .name <<<"$info")" \
     --domain "$(jq -r .domain <<<"$info")" --source_type "$(jq -r .source_type <<<"$info")" >/dev/null 2>&1
 done
+copied=$(read_call --id "$REG" -- anchor_count)
+[ "$copied" = "$n" ] || { log "only $copied of $n anchors were copied"; exit 1; }
 
 first="${ids[0]}"
 first_type=$(read_call --id "$REG" -- get_anchor_info --anchor_id "$first" | jq -r .source_type)

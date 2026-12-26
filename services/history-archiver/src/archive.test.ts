@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadArchive, mergeAnchor, saveArchive } from './archive.js';
+import { CHART_POINTS, chartArchive, chartPath, loadArchive, mergeAnchor, saveArchive, saveChartArchive } from './archive.js';
 import { emptyArchive } from './types.js';
 
 describe('mergeAnchor', () => {
@@ -108,6 +108,56 @@ describe('loadArchive / saveArchive', () => {
     const file = path.join(dir, 'history.json');
     fs.writeFileSync(file, JSON.stringify({ version: 99, anchors: {} }));
     expect(() => loadArchive(file)).toThrow(/Unrecognized archive format/);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('chartArchive', () => {
+  const at = (i: number) => new Date(Date.UTC(2026, 8, 18) + i * 1_200_000).toISOString().replace('.000Z', 'Z');
+  const points = (n: number) => Array.from({ length: n }, (_, i) => ({ timestamp: at(i), score: i % 101, evidence: 'ab'.repeat(32) }));
+  const archiveOf = (n: number) => ({ ...emptyArchive(), anchors: { a: { scoreHistory: points(n), slashEvents: [], scoreCards: [] } } });
+
+  it('keeps real points only, in order, from the first to the last, within the limit', () => {
+    const all = points(7000);
+    const { scoreHistory } = chartArchive(archiveOf(7000)).anchors.a;
+    expect(scoreHistory.length).toBeLessThanOrEqual(CHART_POINTS);
+    expect(scoreHistory.length).toBeGreaterThanOrEqual(CHART_POINTS - 1);
+    expect(scoreHistory[0].timestamp).toBe(all[0].timestamp);
+    expect(scoreHistory.at(-1)!.timestamp).toBe(all.at(-1)!.timestamp);
+    const real = new Map(all.map((p) => [p.timestamp, p.score]));
+    for (const p of scoreHistory) expect(real.get(p.timestamp)).toBe(p.score);
+    expect([...scoreHistory].sort((x, y) => x.timestamp.localeCompare(y.timestamp))).toEqual(scoreHistory);
+  });
+
+  it('carries evidence on the latest point that has it, and keeps that point', () => {
+    const archive = archiveOf(7000);
+    // The latest reports carry none; the last one that does is off the even grid.
+    for (const p of archive.anchors.a.scoreHistory.slice(6990)) delete (p as { evidence?: string }).evidence;
+    const { scoreHistory } = chartArchive(archive).anchors.a;
+    expect(scoreHistory.length).toBeLessThanOrEqual(CHART_POINTS);
+    expect(scoreHistory.filter((p) => p.evidence)).toEqual([archive.anchors.a.scoreHistory[6989]]);
+  });
+
+  it('leaves a short history whole and the archive itself untouched', () => {
+    const archive = archiveOf(5);
+    const before = JSON.stringify(archive);
+    expect(chartArchive(archive).anchors.a.scoreHistory).toHaveLength(5);
+    expect(JSON.stringify(archive)).toBe(before);
+  });
+
+  it('fits the 2 MB a Next.js cache entry holds, as base64, with 140 anchors at the limit', () => {
+    const anchor = { scoreHistory: points(7000), slashEvents: [] };
+    const anchors = Object.fromEntries(Array.from({ length: 140 }, (_, i) => [`some_anchor_domain_${i}`, anchor]));
+    const json = JSON.stringify(chartArchive({ ...emptyArchive(), anchors }));
+    expect(Buffer.from(json).toString('base64').length).toBeLessThan(2 * 1024 * 1024 - 1024);
+  });
+
+  it('is written beside the archive, readable as one', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-'));
+    const file = path.join(dir, 'history.json');
+    saveChartArchive(file, archiveOf(3));
+    expect(chartPath(file)).toBe(path.join(dir, 'history-chart.json'));
+    expect(loadArchive(chartPath(file)).anchors.a.scoreHistory).toHaveLength(3);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
