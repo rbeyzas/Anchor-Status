@@ -2,8 +2,9 @@
 // last ARCHIVE_ROOT_LOOKBACK_DAYS (default 7), write the day's manifest
 // (evidence/days/<day>.json, served with the documents) and commit its
 // Merkle root on-chain if this reporter has none for that day yet. A missed
-// day is therefore committed late by the next round that runs. See
-// archive.ts for the tree.
+// day is therefore committed late by the next round that runs. Days before
+// this host's first document get no manifest and no root: it was not
+// measuring yet. See archive.ts for the tree.
 //
 // One root per server, signed with its RealMainnet reporter key (the
 // RealTestnet one on a host that has only that). A secondary host commits
@@ -12,7 +13,7 @@
 //
 //   npm run archive-roots -- --dry-run   prints the roots; writes and sends nothing
 import { contract, Keypair } from '@stellar/stellar-sdk';
-import { dateOf, dayManifest, dayOf } from './archive.js';
+import { dateOf, dayManifest, dayOf, type DayManifest } from './archive.js';
 import { config } from './config.js';
 
 const LOOKBACK = Math.max(1, Number(process.env.ARCHIVE_ROOT_LOOKBACK_DAYS ?? 7));
@@ -20,6 +21,20 @@ const LOOKBACK = Math.max(1, Number(process.env.ARCHIVE_ROOT_LOOKBACK_DAYS ?? 7)
 /** The finished days to look at, oldest first. */
 export const daysToCheck = (nowMs: number, lookback = LOOKBACK) =>
   Array.from({ length: lookback }, (_, i) => dayOf(nowMs) - lookback + i);
+
+/**
+ * The manifests of those days, from the first one with a document on. An
+ * empty day after that is an outage and keeps its (empty) root; the empty
+ * days before it are a server that did not exist yet.
+ */
+export function manifestsToCommit(evidenceDir: string, nowMs: number, write: boolean, lookback = LOOKBACK): DayManifest[] {
+  const out: DayManifest[] = [];
+  for (const day of daysToCheck(nowMs, lookback)) {
+    if (!out.length && dayManifest(evidenceDir, day, nowMs, false).count === 0) continue;
+    out.push(dayManifest(evidenceDir, day, nowMs, write));
+  }
+  return out;
+}
 
 const hex = (raw: unknown) => Buffer.from(raw as Uint8Array).toString('hex');
 
@@ -30,8 +45,12 @@ async function main() {
   const secret = config.optionalReporterSecret('RealMainnet') ?? config.optionalReporterSecret('RealTestnet');
   const now = Date.now();
 
-  const manifests = daysToCheck(now).map((day) => dayManifest(config.evidenceDir, day, now, !dry));
+  const manifests = manifestsToCommit(config.evidenceDir, now, !dry);
   for (const m of manifests) console.log(`[archive-roots] ${m.date} (day ${m.day}): ${m.count} document(s), root ${m.root}`);
+  if (!manifests.length) {
+    console.log('[archive-roots] no finished day with documents yet');
+    return;
+  }
   if (dry || !publishing || !secret) {
     console.log(`[archive-roots] not committing: ${dry ? 'dry run' : !secret ? 'no reporter key' : 'secondary not publishing yet'}`);
     return;

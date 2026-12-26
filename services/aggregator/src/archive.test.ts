@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { checkArchive, dayManifest, dayOf, documentsOfDay, manifestPath, merkleProof, merkleRoot, rootFromProof } from './archive.js';
-import { daysToCheck } from './archive-roots.js';
+import { daysToCheck, manifestsToCommit } from './archive-roots.js';
 import { writeDocument } from './evidence.js';
 
 const h = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -93,6 +93,22 @@ describe('day manifest', () => {
     const now = at(DAY, 0.1).getTime();
     expect(dayOf(now)).toBe(DAY);
     expect(daysToCheck(now, 3)).toEqual([DAY - 3, DAY - 2, DAY - 1]);
+  });
+
+  it('starts at the first day with documents: none before the server existed, but an outage keeps its empty root', () => {
+    const dir = tmp();
+    const now = at(DAY, 1).getTime();
+    expect(manifestsToCommit(dir, now, true, 7)).toEqual([]);
+    put(dir, { n: 1 }, at(DAY - 4, 22));
+    put(dir, { n: 2 }, at(DAY - 1, 9));
+    expect(manifestsToCommit(dir, now, true, 7).map((m) => [m.day, m.count])).toEqual([
+      [DAY - 4, 1],
+      [DAY - 3, 0],
+      [DAY - 2, 0],
+      [DAY - 1, 1],
+    ]);
+    expect(fs.existsSync(manifestPath(dir, DAY - 5))).toBe(false);
+    expect(fs.existsSync(manifestPath(dir, DAY - 2))).toBe(true);
   });
 });
 

@@ -13,12 +13,15 @@
 #             on-chain registry holds and never registers anything. Until
 #             its reporter keys are authorized (SECONDARY_PUBLISH=true) it
 #             writes nothing on-chain at all, only its own evidence.
+# MAINNET_ONLY=true (in the .env) leaves out the testnet money-flow probe: a
+#             reporter for mainnet anchors only (reporter-kit/).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 ROLE="${COLLECTOR_ROLE:-$(grep -s '^COLLECTOR_ROLE=' .env | cut -d= -f2)}"
 ROLE="${ROLE:-primary}"
 SECONDARY_PUBLISH="${SECONDARY_PUBLISH:-$(grep -s '^SECONDARY_PUBLISH=' .env | cut -d= -f2)}"
+MAINNET_ONLY="${MAINNET_ONLY:-$(grep -s '^MAINNET_ONLY=' .env | cut -d= -f2)}"
 
 log() { echo "[collect $(date -u '+%Y-%m-%dT%H:%M:%SZ')] [$ROLE] $*"; }
 
@@ -54,8 +57,12 @@ if [ "$ROLE" = "primary" ]; then
   (cd services/testnet-probe && npm run --silent register) || log "testnet registration failed"
 fi
 
-log "testnet-probe (money flow: SEP-10, deposit and withdrawal, every payment checked on the ledger)"
-(cd services/testnet-probe && npm run --silent probe) || log "testnet-probe reported a failure"
+if [ "$MAINNET_ONLY" = "true" ]; then
+  log "testnet-probe skipped: this host measures mainnet anchors only"
+else
+  log "testnet-probe (money flow: SEP-10, deposit and withdrawal, every payment checked on the ledger)"
+  (cd services/testnet-probe && npm run --silent probe) || log "testnet-probe reported a failure"
+fi
 
 # Shadow mode (before the reporter quorum is on): both hosts compute the
 # cards they would publish and keep them here; nothing is sent. Comparing

@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# The operator's command on an external reporter server. See
+# reporter-kit/README.md. Installed by reporter-kit/install.sh.
+set -euo pipefail
+CODE=/opt/anchor-status
+DATA=/var/lib/anchor-status
+LOG=/var/log/anchor-status/collect.log
+RUN_AS=anchor
+LOCK=$DATA/.collect.lock
+
+usage() {
+  cat <<TEXT
+usage: anchor-reporter <command>
+
+  status    is it measuring, is it authorized, is it publishing
+  log       the last lines of the measuring log
+  round     measure now instead of waiting for the next round
+  apply     ask to become a reporter (once, when MonaRank says so)
+  publish   start writing scores on-chain (works once authorized)
+  pause     stop writing scores on-chain; measuring goes on
+  update    move to the latest code and install what changed
+TEXT
+}
+
+case "${1:-}" in status|log|round|apply|publish|pause|update) ;; -h|--help|help) usage; exit ;; *) usage >&2; exit 2 ;; esac
+[ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 1; }
+[ -f "$CODE/.env" ] || { echo "this server is not set up yet: run the installer" >&2; exit 1; }
+
+as_user() { runuser -u "$RUN_AS" -- env HOME="$DATA" "$@"; }
+commit() { as_user git -C "$CODE" rev-parse HEAD; }
+reporter() { (cd "$CODE/services/aggregator" && as_user env REPORTER_COMMIT="$(commit)" npm run --silent reporter -- "$@"); }
+setting() { sed -n "s/^$1=//p" "$CODE/.env" | tail -1; }
+set_publish() { sed -i "s/^SECONDARY_PUBLISH=.*/SECONDARY_PUBLISH=$1/" "$CODE/.env"; [ "$(setting SECONDARY_PUBLISH)" = "$1" ]; }
+ago() { echo "$(( ($(date +%s) - $1) / 60 )) minutes ago"; }
+
+case "$1" in
+  status)
+    reporter status || echo "(could not read the chain just now)"
+    if [ "$(setting SECONDARY_PUBLISH)" = true ]; then echo "Publishing:       yes"; else echo "Publishing:       no (measuring only)"; fi
+    last=$(grep -h 'round complete' "$LOG.1" "$LOG" 2>/dev/null | tail -1 | sed -n 's/^\[collect \([^]]*\)\].*/\1/p' || true)
+    if [ -n "$last" ]; then echo "Last round:       $(ago "$(date -d "$last" +%s)")"; else echo "Last round:       none finished yet"; fi
+    if ! flock -n "$LOCK" true; then echo "                  one is running now"; fi
+    cards="$DATA/shadow-cards.jsonl"
+    if [ -s "$cards" ]; then echo "Cards measured:   $(wc -l < "$cards"), the latest $(ago "$(stat -c %Y "$cards")")"; else echo "Cards measured:   none yet"; fi
+    echo "Evidence:         $(setting REPORTER_PUBLIC_URL)/evidence/ ($(find "$DATA/evidence" -maxdepth 1 -name '*.json' | wc -l) documents)"
+    echo "Disk free:        $(df -h --output=avail "$DATA" | tail -1 | tr -d ' ')"
+    echo "Code:             $(commit)"
+    ;;
+  log) tail -n "${2:-40}" "$LOG" ;;
+  round)
+    flock -n "$LOCK" true || { echo "a round is already running; see: anchor-reporter log"; exit 1; }
+    echo "measuring; this usually takes under 15 minutes"
+    as_user flock -n "$LOCK" "$CODE/scripts/collect.sh" 2>&1 | as_user tee -a "$LOG"
+    ;;
+  apply) reporter apply ;;
+  publish)
+    reporter authorized || { echo "Nothing was changed. Publishing can start after MonaRank approves the application."; exit 1; }
+    set_publish true
+    echo "Publishing is on. Cards go on-chain from the next round."
+    ;;
+  pause)
+    set_publish false
+    echo "Publishing is off. The server keeps measuring."
+    ;;
+  update)
+    before=$(commit)
+    new=$(mktemp)
+    trap 'rm -f "$new"' EXIT
+    # The installer of the version being installed, not the one here.
+    as_user git -C "$CODE" fetch -q --depth 1 origin "${REPORTER_REF:-main}"
+    as_user git -C "$CODE" show FETCH_HEAD:reporter-kit/install.sh > "$new"
+    bash "$new"
+    echo "updated: ${before:0:8} -> $(commit | cut -c1-8)"
+    ;;
+esac

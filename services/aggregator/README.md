@@ -66,8 +66,9 @@ reporter key (or the RealTestnet one on a host that has only that). The
 leaves are the SHA-256 names of the documents first written that day,
 sorted; a leaf node is SHA-256(0x00 || leaf), a node SHA-256(0x01 || left ||
 right), the last node of an odd level moves up unchanged, and an empty day's
-root is SHA-256 of nothing (`src/archive.ts`). A manifest is written once and
-never rebuilt. A secondary commits only with `SECONDARY_PUBLISH=true`.
+root is SHA-256 of nothing (`src/archive.ts`). Days before a host's first
+document get no root: it was not measuring yet. A manifest is written once
+and never rebuilt. A secondary commits only with `SECONDARY_PUBLISH=true`.
 `npm run verify-score -- --archive <sha256>` proves a document against the
 on-chain root of its day. A host may hold one reporter key only:
 `attest-keys` and `disputes` then act for that source type alone.

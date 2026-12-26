@@ -22,6 +22,10 @@ Root-level setup / deploy / demo scripts.
   (`nginx/secondary.conf`). The server's own reporter keys are generated
   on it afterwards; it writes nothing on-chain until they are authorized
   and `SECONDARY_PUBLISH=true` is set.
+- An external operator's server is set up with
+  [`reporter-kit/`](../reporter-kit) instead: one command on that server,
+  no access to ours. It runs the same `collect.sh`, with `MAINNET_ONLY=true`
+  (no testnet money-flow probe).
 - `upgrade-contracts.sh upload|propose|execute|cancel|status|delay|send`
   — time-locked contract upgrades. With `ADMIN=G…` and no signing key it
   writes the unsigned, simulated transaction for the multisig admin's
