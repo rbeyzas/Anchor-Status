@@ -354,6 +354,10 @@ export default async function LandingPage() {
             <Link href="/apply" className="font-medium text-as-signal hover:underline">
               Apply to have it measured
             </Link>
+            . Have a server to spare?{' '}
+            <Link href="/reporter" className="font-medium text-as-signal hover:underline">
+              Run a reporter
+            </Link>
             .
           </p>
         </section>

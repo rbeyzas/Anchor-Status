@@ -209,6 +209,7 @@ The root `.env` is shared by every service (each one also merges its own local `
 | `MIN_CARD_CONFIDENCE` | Optional, for a new reporter server: its cards under this confidence (0-100) are not sent. Unset sends every card |
 | `ANCHOR_REGISTRY_CONTRACT_ID` / `PERFORMANCE_ORACLE_CONTRACT_ID` | Filled in automatically by the deploy script |
 | `NEXT_PUBLIC_*` | Same values, re-exposed for the browser-side dashboard |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_IDS` | Optional. The admins' alert bot, on the reporter servers and on the dashboard's host, where `/reporter` needs it. Server-side only: never give them a `NEXT_PUBLIC_` prefix |
 | `SOROBAN_RPC_FALLBACK_URL` | Optional. A second RPC (we use Alchemy, whose URL carries the API key) used when the public one fails, and by the archive's backfill/verify. Server-side only: never give it a `NEXT_PUBLIC_` prefix, never commit it |
 | `HISTORY_PREVIOUS_CONTRACTS` | Optional. Earlier deployments as `ORACLE_ID:REGISTRY_ID,...`, so the archive backfill can recover their history |
 
@@ -255,6 +256,7 @@ The dashboard's pages:
 | `/panel` | For an anchor's operator and for the admin signers, with a connected wallet: claim an anchor, stake, open a dispute and follow it; decide disputes and co-sign contract changes. Every action is signed in the wallet |
 | `/methodology` | How a score card is computed, for readers who don't open `docs/SCORING.md` |
 | `/apply`, `/apply/testnet` | Anchors apply to be measured (mainnet, or testnet with a real money-flow test) |
+| `/reporter` | People apply to run an external reporter; the form goes to the admins' Telegram and is stored nowhere else |
 
 ### 6. Everything at once
 
