@@ -4,10 +4,12 @@ import { fetchAnchorStatus, mergeStatusInto } from './anchor-status';
 import { fetchImportedAnchorIds, mergeImportedInto } from './onboarding-server';
 import { fetchArchive, mergeArchiveInto } from './history';
 import {
+  accountKey,
   anchorAtKey,
   anchorInfoKey,
   cardKey,
   claimKey,
+  decodeAccount,
   decodeAnchorAt,
   decodeClaim,
   decodeWithdrawal,
@@ -146,6 +148,15 @@ export async function fetchEntries(pool: RpcPool, keys: xdr.LedgerKey[]) {
   const entries = new Map<string, Entry>();
   for (const response of responses) for (const entry of response.entries) entries.set(keyId(entry.key), entry);
   return { entries, latestLedger: Math.max(...responses.map((r) => r.latestLedger)) };
+}
+
+/** An account's signers, medium threshold and sequence number. Read from
+ * RPC, like everything else here: Horizon's /accounts can be down alone. */
+export async function fetchAccount(pool: RpcPool, address: string) {
+  const key = accountKey(address);
+  const entry = (await fetchEntries(pool, [key])).entries.get(keyId(key));
+  if (!entry) throw new Error(`account ${address} not found`);
+  return decodeAccount(address, entry.val);
 }
 
 /** An entry whose TTL ran out is archived: a contract call would fail on it

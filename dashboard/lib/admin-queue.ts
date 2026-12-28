@@ -4,7 +4,7 @@
 //   * a transaction must be one call to AnchorRegistry or PerformanceOracle,
 //     from a contract's admin (or its proposed admin, for accept_admin);
 //   * every signature it carries is checked against that account's signers
-//     on Horizon, and only a signer may add or sign one;
+//     on-chain, and only a signer may add or sign one;
 //   * rejecting needs a fresh signed message (SEP-53), since the signatures
 //     already stored are public;
 //   * once the signatures reach the account's medium threshold, it is sent.
@@ -13,11 +13,10 @@ import { Address, Keypair, rpc, scValToNative, Transaction, TransactionBuilder, 
 import { instanceKey, keyId } from './contract-state';
 import { instanceStorage } from './governance';
 import { createRpcPool } from './rpc';
-import { fetchEntries, ORACLE_CONTRACT_ID, REGISTRY_CONTRACT_ID } from './soroban';
+import { fetchAccount, fetchEntries, ORACLE_CONTRACT_ID, REGISTRY_CONTRACT_ID } from './soroban';
 
 const NETWORK_PASSPHRASE = process.env.NEXT_PUBLIC_NETWORK_PASSPHRASE ?? 'Test SDF Network ; September 2015';
 const RPC_URL = process.env.NEXT_PUBLIC_SOROBAN_RPC_URL ?? 'https://soroban-testnet.stellar.org';
-const HORIZON_URL = process.env.NEXT_PUBLIC_HORIZON_URL ?? 'https://horizon-testnet.stellar.org';
 
 export type QueueStatus = 'open' | 'executed' | 'failed' | 'rejected';
 
@@ -183,14 +182,8 @@ export function chainQueue(views: QueueView[], accounts: Map<string, Account | u
 }
 
 export async function loadAccount(address: string): Promise<Account> {
-  const res = await fetch(`${HORIZON_URL}/accounts/${address}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
-  if (!res.ok) throw new Error(`Horizon: account ${address} HTTP ${res.status}`);
-  const a = (await res.json()) as { signers: { key: string; weight: number }[]; thresholds: { med_threshold: number }; sequence: string };
-  return {
-    signers: a.signers.filter((s) => s.weight > 0).map((s) => ({ key: s.key, weight: s.weight })),
-    threshold: Math.max(1, a.thresholds.med_threshold),
-    sequence: BigInt(a.sequence),
-  };
+  const { signers, medThreshold, sequence } = await fetchAccount(createRpcPool(), address);
+  return { signers, threshold: Math.max(1, medThreshold), sequence };
 }
 
 /** Who may be the source of a queued call to each contract: its admin, and

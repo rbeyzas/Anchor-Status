@@ -3,6 +3,7 @@ import { Address, nativeToScVal, xdr } from '@stellar/stellar-sdk';
 import {
   anchorAtKey,
   anchorInfoKey,
+  decodeAccount,
   decodeAnchorAt,
   decodeAnchorInfo,
   decodeDispute,
@@ -309,5 +310,30 @@ describe('quorum, round, dispute and lifecycle records', () => {
       val: struct({ threshold: u32(2), max_spread: u32(15), round_seconds: u64(21600) }),
     });
     expect(readQuorumThreshold(instance([cfg]))).toBe(2);
+  });
+});
+
+describe('accounts', () => {
+  // Both entries as the testnet RPC returned them on 28 Dec 2026.
+  const entry = (b64: string) => xdr.LedgerEntryData.fromXDR(b64, 'base64');
+
+  it("reads a multisig's signers, without its own key once that weighs 0", () => {
+    const admin = 'GBLHN3SLZUV245KXQNCL5I6RWJ6RT3EMKHKLJNOIU77XU2WW5X2MJO2F';
+    expect(decodeAccount(admin, entry('AAAAAAAAAABWdu5LzSuudVeDRL6j0bJ9GeyMUdS0tcin/3pq1u30xAAAABdHz3UzAFHiEQAAABUAAAADAAAAAAAAAAAAAAAAAAECAgAAAAMAAAAARcMAcrai+BFSvHcjgMg8jI2shkUGih8uepuX5z9yzqoAAAABAAAAAFCXL0h//xq7ypP1PQpgzTsdH0mHnWmFXctGd+idJwxqAAAAAQAAAABUvtl6CbMJkjkkyoY4Ij/KD8ZkbMjccVXH76zri0hHGgAAAAEAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAADAAAAAABdBrYAAAAAaxSDbg=='))).toEqual({
+      signers: [
+        { key: 'GBC4GADSW2RPQEKSXR3SHAGIHSGI3LEGIUDIUHZOPKNZPZZ7OLHKVMWG', weight: 1 },
+        { key: 'GBIJOL2IP77RVO6KSP2T2CTAZU5R2H2JQ6OWTBK5ZNDHP2E5E4GGUDPO', weight: 1 },
+        { key: 'GBKL5WL2BGZQTERZETFIMOBCH7FA7RTENTENY4KVY7X2Z24LJBDRUHI7', weight: 1 },
+      ],
+      medThreshold: 2,
+      sequence: 23048035755884565n,
+    });
+  });
+
+  it('lists a plain account as its own signer', () => {
+    const key = 'GARNK5UJIU6ZUQ6P3VB6BAE4OZHB44IJ6J7ZQLCW3J5ITIULYY7R3OD3';
+    const account = decodeAccount(key, entry('AAAAAAAAAAAi1XaJRT2aQ8/dQ+CAnHZOHnEJ8n+YLFbaeomii8Y/HQAAAAR8T4X/AEadcgAAANwAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAADAAAAAABWmbQAAAAAavRiXw=='));
+    expect(account.signers).toEqual([{ key, weight: 1 }]);
+    expect(account.medThreshold).toBe(0);
   });
 });

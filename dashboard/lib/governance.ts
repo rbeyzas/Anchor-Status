@@ -1,15 +1,14 @@
 import { scValToNative, xdr } from '@stellar/stellar-sdk';
 import { contractDataVal, instanceKey, keyId, reportersKey } from './contract-state';
 import { createRpcPool, type RpcPool } from './rpc';
-import { fetchEntries, fetchRecentEvents, ORACLE_CONTRACT_ID, REGISTRY_CONTRACT_ID } from './soroban';
+import { fetchAccount, fetchEntries, fetchRecentEvents, ORACLE_CONTRACT_ID, REGISTRY_CONTRACT_ID } from './soroban';
 import { stroopsToXlm } from './format';
 import type { SourceType } from './types';
 
 // Who runs the contracts and what is waiting to change, for /panel. Read
-// from the contracts' storage and events, and the admin account's signers
-// from Horizon: nothing here is ours to vouch for.
+// from the contracts' storage and events, and the admin account's ledger
+// entry: nothing here is ours to vouch for.
 
-const HORIZON_URL = process.env.NEXT_PUBLIC_HORIZON_URL ?? 'https://horizon-testnet.stellar.org';
 const SOURCE_TYPES: SourceType[] = ['RealMainnet', 'RealTestnet', 'SimulatedMock'];
 
 /** The governance events both contracts publish. */
@@ -63,7 +62,7 @@ export interface GovernanceEvent {
   details: Record<string, string>;
 }
 
-/** An admin account and who may sign for it (Horizon). A plain key signs
+/** An admin account and who may sign for it. A plain key signs
  * for itself; a multisig lists its signers and the medium threshold. */
 export interface AdminAccount {
   address: string;
@@ -168,15 +167,13 @@ async function hasOperatorActions(pool: RpcPool, instance: xdr.LedgerEntryData):
   return has;
 }
 
-async function adminAccount(address: string): Promise<AdminAccount> {
+async function adminAccount(pool: RpcPool, address: string): Promise<AdminAccount> {
   try {
-    const res = await fetch(`${HORIZON_URL}/accounts/${address}`, { next: { revalidate: 60 }, signal: AbortSignal.timeout(5000) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const a = (await res.json()) as { signers: { key: string; weight: number }[]; thresholds: { med_threshold: number } };
-    return { address, signers: a.signers.filter((s) => s.weight > 0), medThreshold: a.thresholds.med_threshold };
+    const { signers, medThreshold } = await fetchAccount(pool, address);
+    return { address, signers, medThreshold };
   } catch (err) {
     console.warn(`[panel] signers of ${address} unavailable:`, (err as Error).message);
-    // Without Horizon, assume a plain key: it signs for itself.
+    // Unreadable: assume a plain key: it signs for itself.
     return { address, signers: [{ key: address, weight: 1 }], medThreshold: 0 };
   }
 }
@@ -212,7 +209,7 @@ export async function getGovernanceData(): Promise<GovernanceData> {
   // accept_admin, from the panel's queue.
   const candidates = [registry.admin, oracle.admin, registry.pendingAdmin, oracle.pendingAdmin].filter((a): a is string => !!a);
   const [admins, operatorActions] = await Promise.all([
-    Promise.all([...new Set(candidates)].map(adminAccount)),
+    Promise.all([...new Set(candidates)].map((a) => adminAccount(pool, a))),
     hasOperatorActions(pool, registryInstance).catch((err) => {
       console.warn('[panel] could not read the registry code:', (err as Error).message);
       return false;

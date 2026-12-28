@@ -113,7 +113,7 @@ function ContractsView({ address, governance: g }: { address: string; governance
   const testnetReporters = g.reporters.RealTestnet?.length ?? 0;
   return (
     <div className="flex flex-col gap-6">
-      <Section title="Who signs" aside="read from Horizon">
+      <Section title="Who signs" aside="read from the ledger">
         <ul className="flex flex-col gap-4 text-sm">
           {g.admins.map((a) => {
             const single = a.signers.length === 1 && a.signers[0].key === a.address;

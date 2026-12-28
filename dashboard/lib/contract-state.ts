@@ -1,4 +1,4 @@
-import { Address, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { Address, Keypair, scValToNative, SignerKey, xdr } from '@stellar/stellar-sdk';
 import { stroopsToXlm } from './format';
 import { flagsFromMask } from './scorecard';
 import type {
@@ -39,6 +39,23 @@ const enumKey = (variant: string, ...fields: xdr.ScVal[]) =>
 /** The contract instance entry, which holds its instance storage. */
 export const instanceKey = (contractId: string) =>
   contractDataKey(contractId, xdr.ScVal.scvLedgerKeyContractInstance());
+
+/** A classic account's entry: its signers, thresholds and sequence number. */
+export const accountKey = (address: string) =>
+  xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrPublicKey() }));
+
+export function decodeAccount(address: string, val: xdr.LedgerEntryData) {
+  if (val.type !== 'account') throw new Error(`expected an account entry, got ${val.type}`);
+  const { thresholds, signers, seqNum } = val.account;
+  // The ledger keeps the account's own key apart from its other signers, as
+  // the first threshold byte: master weight, then low, medium, high.
+  const [master, , medThreshold] = thresholds.value;
+  return {
+    signers: [{ key: address, weight: master }, ...signers.map((s) => ({ key: SignerKey.encodeSignerKey(s.key), weight: s.weight }))].filter((s) => s.weight > 0),
+    medThreshold,
+    sequence: BigInt(seqNum),
+  };
+}
 
 /** Registry `DataKey::Anchor(id)` → AnchorInfo. */
 export const anchorInfoKey = (registryId: string, anchorId: string) =>
