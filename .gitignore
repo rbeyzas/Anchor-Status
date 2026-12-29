@@ -70,3 +70,6 @@ graphify-out/.graphify_*
 # cargo-fuzz working data (corpus, crash reproductions)
 contracts/*/fuzz/corpus/
 contracts/*/fuzz/artifacts/
+
+# Chain events collected for the Instaward 2 report (npm run evidence --file)
+docs/instaward2/zincir-kaniti.json*

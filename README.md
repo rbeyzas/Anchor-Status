@@ -381,13 +381,14 @@ Discovery finds anchors that publish a SEP-6/24 server; an anchor that doesn't y
 | --- | --- |
 | `AnchorRegistry` | [`CBQGNUIX5ZDQOE6VBDHTF3SSWSCNMYK37ES5CBYUTQAED7NLZOFEE4AB`](https://stellar.expert/explorer/testnet/contract/CBQGNUIX5ZDQOE6VBDHTF3SSWSCNMYK37ES5CBYUTQAED7NLZOFEE4AB) |
 | `PerformanceOracle` | [`CBDDBO5YU3MERDJ7LFA5RIXFORW5HI3NKMK67TG5TPO5QT64M5GUWGWU`](https://stellar.expert/explorer/testnet/contract/CBDDBO5YU3MERDJ7LFA5RIXFORW5HI3NKMK67TG5TPO5QT64M5GUWGWU) |
+| `AnchorGuard` | [`CCLHC3CKCLBUQOG7CWMNUTLMCX4YEGEDG2AGULWPCFV5QGAKA4MPG73W`](https://stellar.expert/explorer/testnet/contract/CCLHC3CKCLBUQOG7CWMNUTLMCX4YEGEDG2AGULWPCFV5QGAKA4MPG73W) |
 
-Network: Stellar Testnet (`Test SDF Network ; September 2015`). For code changes use `scripts/upgrade-contracts.sh`, which keeps these IDs. Only a fresh `scripts/deploy-contracts.sh` creates new ones (and writes them into `.env`) — update this table if you do.
+Network: Stellar Testnet (`Test SDF Network ; September 2015`). For code changes to the registry and the oracle use `scripts/upgrade-contracts.sh`, which keeps their IDs. Only a fresh `scripts/deploy-contracts.sh` creates new ones (and writes them into `.env`) — update this table if you do. AnchorGuard has no admin and no upgrade: new code is a new contract (`scripts/deploy-guard.sh`).
 
 | Setting | Value on testnet |
 | --- | --- |
-| Admin of both contracts | 2-of-3 multisig account [`GBLHN3SL…JO2F`](https://stellar.expert/explorer/testnet/account/GBLHN3SLZUV245KXQNCL5I6RWJ6RT3EMKHKLJNOIU77XU2WW5X2MJO2F) |
-| Upgrade delay, both contracts | 24 hours |
+| Admin of the registry and the oracle | 2-of-3 multisig account [`GBLHN3SL…JO2F`](https://stellar.expert/explorer/testnet/account/GBLHN3SLZUV245KXQNCL5I6RWJ6RT3EMKHKLJNOIU77XU2WW5X2MJO2F) |
+| Upgrade delay, registry and oracle | 24 hours |
 | Reporter quorum | threshold 2, `max_spread` 15, one-hour rounds |
 | Reporters | Server A and server B, one key each per source type, listed in [`stellar.toml`](https://monarank.xyz/.well-known/stellar.toml) |
 | Dispute settings | minimum stake 10 XLM, 7-day cooldown after a rejected dispute |
