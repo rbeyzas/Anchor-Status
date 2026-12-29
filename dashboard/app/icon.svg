@@ -1,0 +1,9 @@
+<!-- The mark in components/Logo.tsx, in its dark-theme colours on a tile, so it reads on light and dark tab bars. favicon.ico and apple-icon.png are rendered from this. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <rect width="32" height="32" rx="7" fill="#0b0e14" />
+  <g transform="translate(16 16) scale(.8) translate(-16 -15.6)" stroke="#e9edf4" stroke-width="2.75" stroke-linecap="round">
+    <circle cx="16" cy="8" r="4.25" />
+    <path d="M16 12.5V27M10.5 17.5H21.5M5.5 20.5C6.4 25 10.6 27.5 16 27.5C21.4 27.5 25.6 25 26.5 20.5" />
+    <circle cx="20.2" cy="8" r="2.4" fill="#2ee6a6" stroke="none" />
+  </g>
+</svg>
