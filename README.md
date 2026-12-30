@@ -390,7 +390,7 @@ Network: Stellar Testnet (`Test SDF Network ; September 2015`). For code changes
 | Admin of the registry and the oracle | 2-of-3 multisig account [`GBLHN3SL…JO2F`](https://stellar.expert/explorer/testnet/account/GBLHN3SLZUV245KXQNCL5I6RWJ6RT3EMKHKLJNOIU77XU2WW5X2MJO2F) |
 | Upgrade delay, registry and oracle | 24 hours |
 | Reporter quorum | threshold 2, `max_spread` 15, one-hour rounds |
-| Reporters | Server A and server B, one key each per source type, listed in [`stellar.toml`](https://monarank.xyz/.well-known/stellar.toml) |
+| Reporters | Server A and server B, one key each per source type, and one external reporter for mainnet anchors, listed in [`stellar.toml`](https://monarank.xyz/.well-known/stellar.toml) |
 | Dispute settings | minimum stake 10 XLM, 7-day cooldown after a rejected dispute |
 
 Both contracts were upgraded in place to get here, so the contract IDs above never changed. The build is reproducible: Rust 1.98.0 and stellar-cli 28.0.0 give exactly the bytes on-chain.

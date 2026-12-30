@@ -50,6 +50,13 @@ mainnet = "GC3ODFHC32QZKAR3FQWSKZHH5QWN5ZDDYS5KLCH5FNDDRXRAVMMH2OX5"
 testnet = "GBN2RFNKQVMHOZ2FWC3JKBDJICW46435MIJA6HU3SXDHG5VWSDX7J2RB"
 evidence = "http://95.169.201.61/evidence/"
 
+# Run by someone outside the MonaRank team, on a server and with a key of
+# their own; not one of the ACCOUNTS above. It measures mainnet anchors only.
+[[MONA_REPORTERS]]
+server = "External reporter 1"
+mainnet = "GA64OHINZI6Z74MHMXUINU6S5LWSFWU3VNXH2XKSDKUPENU7NITGVP5I"
+evidence = "http://37.221.76.25/evidence/"
+
 [DOCUMENTATION]
 ORG_NAME = "MonaRank"
 ORG_URL = "https://monarank.xyz"
